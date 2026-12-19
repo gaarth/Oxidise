@@ -518,6 +518,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxidise-verify"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "oxidise-xtask"
 version = "0.1.0"
 dependencies = [
