@@ -26,7 +26,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
   test:
     runs-on: ubuntu-latest
@@ -39,7 +39,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ matrix.rust }}
-      - run: cargo test --workspace
+      - run: cargo test --workspace --locked
 
   locked:
     runs-on: ubuntu-latest
@@ -102,15 +102,15 @@ jobs:
           git -C c2rust-pin checkout "$C2RUST_COMMIT"
           test "$(git -C c2rust-pin rev-parse HEAD)" = "$C2RUST_COMMIT"
       - name: Licence report on that checkout
-        working-directory: c2rust-pin
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
         run: |
-          cargo deny check
-          cargo about init
-          cargo about generate about.hbs > c2rust-licence.html
+          cargo deny --manifest-path c2rust-pin/Cargo.toml --config ci/c2rust-deny.toml check licenses
+          cargo about generate --manifest-path c2rust-pin/Cargo.toml -c ci/about.toml -o c2rust-licence.html ci/about.hbs
       - uses: actions/upload-artifact@v4
         with:
           name: c2rust-licence
-          path: c2rust-pin/c2rust-licence.html
+          path: c2rust-licence.html
 
   egress:
     runs-on: ubuntu-latest
