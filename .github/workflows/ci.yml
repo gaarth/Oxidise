@@ -120,4 +120,18 @@ jobs:
       - name: Build the workspace before the network is dropped
         run: cargo test --workspace --no-run
       - name: Fixture tests with no network namespace
-        run: sudo -E unshare --net env PATH="$PATH" CARGO_HOME="$CARGO_HOME" RUSTUP_HOME="$RUSTUP_HOME" cargo test --workspace --offline
+        run: |
+          runner_path="$PATH"
+          runner_home="$HOME"
+          runner_user="$USER"
+          runner_cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          runner_rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+          sudo unshare --net --fork bash -c "
+            ip link set lo up || true
+            runuser -u '$runner_user' -- env \
+              PATH='$runner_path' \
+              HOME='$runner_home' \
+              CARGO_HOME='$runner_cargo_home' \
+              RUSTUP_HOME='$runner_rustup_home' \
+              cargo test --workspace --offline
+          "
