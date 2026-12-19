@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Render Decision Records as JSON, Markdown, and HTML with worst items first.
+- Render Decision Records as JSON, Markdown, and HTML, and reject a confidence above the tier cap.
 - Add alloc/free, nullability, and buffer-length evidence on IR fixtures.
 - Add the SQLite IR store and append-only Decision Record rows.
 - Add the CI skeleton: fmt, clippy, tests on 1.89 and 1.100.1, deny, audit, and a C2Rust licence-only job.

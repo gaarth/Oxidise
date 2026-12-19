@@ -23,6 +23,12 @@ pub enum ReportError {
         /// Serializer text.
         detail: String,
     },
+    /// Band edges are outside 0..=1 or medium is above high.
+    #[error("FR-CNF-006: {detail}")]
+    Thresholds {
+        /// Why the edges were rejected.
+        detail: String,
+    },
 }
 
 /// Evidence tier. Assigned by rule, not by a model.
@@ -81,6 +87,32 @@ impl Default for BandThresholds {
     }
 }
 
+impl BandThresholds {
+    /// Builds edges that lie in 0..=1 with `medium` at or below `high`.
+    pub fn new(high: f64, medium: f64) -> Result<Self, ReportError> {
+        let thresholds = Self { high, medium };
+        thresholds.check()?;
+        Ok(thresholds)
+    }
+
+    fn check(self) -> Result<(), ReportError> {
+        if !(0.0..=1.0).contains(&self.high) || !(0.0..=1.0).contains(&self.medium) {
+            return Err(ReportError::Thresholds {
+                detail: format!(
+                    "band edges high {} medium {} are outside 0..=1",
+                    self.high, self.medium
+                ),
+            });
+        }
+        if self.medium > self.high {
+            return Err(ReportError::Thresholds {
+                detail: format!("medium {} is above high {}", self.medium, self.high),
+            });
+        }
+        Ok(())
+    }
+}
+
 /// C and Rust locations for one decision.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,12 +146,36 @@ pub struct EvidenceRef {
     pub summary: String,
 }
 
+/// Build gate recorded on a Decision Record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BuildStatus {
+    /// The build gate passed.
+    #[serde(rename = "pass")]
+    Pass,
+    /// The build gate failed.
+    #[serde(rename = "fail")]
+    Fail,
+    /// The build gate was not run.
+    #[serde(rename = "not run")]
+    NotRun,
+}
+
 /// Verifier summary attached to a record. v1 records the build gate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Verification {
     /// `pass`, `fail`, or `not run`.
-    pub build: String,
+    pub build: BuildStatus,
+}
+
+/// L1 rule that made the decision. Matches `Lift { rule_id, rule_version }`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    /// Requirement id, such as `FR-L1-001`.
+    pub id: String,
+    /// Rule version. The v1 rules are version 1.
+    pub version: u32,
 }
 
 /// One Decision Record at schema 1.0.0.
@@ -144,9 +200,11 @@ pub struct DecisionRecord {
     pub evidence: Vec<EvidenceRef>,
     /// Verifier summary.
     pub verification: Verification,
+    /// Rule that made the decision, or `None` when no L1 rule made it.
+    pub rule: Option<Rule>,
     /// Evidence tier.
     pub tier: Tier,
-    /// Confidence after the tier cap.
+    /// Confidence. A value above the tier cap is rejected.
     pub confidence: f64,
     /// Band derived from confidence.
     pub band: Band,
@@ -157,8 +215,9 @@ pub struct DecisionRecord {
 }
 
 impl DecisionRecord {
-    /// Caps `confidence` to the tier and assigns the band. Rejects a value outside 0..=1.
+    /// Assigns the band. Rejects a confidence outside 0..=1 or above the tier cap.
     pub fn seal(mut self, thresholds: BandThresholds) -> Result<Self, ReportError> {
+        thresholds.check()?;
         if !(0.0..=1.0).contains(&self.confidence) {
             return Err(ReportError::Confidence {
                 detail: format!("confidence {} is outside 0..=1", self.confidence),
@@ -166,7 +225,12 @@ impl DecisionRecord {
         }
         let cap = self.tier.cap();
         if self.confidence > cap {
-            self.confidence = cap;
+            return Err(ReportError::Confidence {
+                detail: format!(
+                    "confidence {} is above the {:?} cap {cap}",
+                    self.confidence, self.tier
+                ),
+            });
         }
         self.band = band_for(self.confidence, thresholds);
         self.schema_version = SCHEMA_VERSION.to_string();
@@ -299,7 +363,7 @@ fn escape(text: &str) -> String {
 mod tests {
     use super::*;
 
-    fn record(id: &str, tier: Tier, confidence: f64) -> DecisionRecord {
+    fn record_unsealed(id: &str, tier: Tier, confidence: f64) -> DecisionRecord {
         DecisionRecord {
             schema_version: SCHEMA_VERSION.to_string(),
             id: id.to_string(),
@@ -317,26 +381,64 @@ mod tests {
                 summary: "unknown stays raw".to_string(),
             }],
             verification: Verification {
-                build: "not run".to_string(),
+                build: BuildStatus::NotRun,
             },
+            rule: None,
             tier,
             confidence,
             band: Band::Low,
             action: "review".to_string(),
             supersedes: None,
         }
-        .seal(BandThresholds::default())
-        .unwrap()
+    }
+
+    fn record(id: &str, tier: Tier, confidence: f64) -> DecisionRecord {
+        record_unsealed(id, tier, confidence)
+            .seal(BandThresholds::default())
+            .unwrap()
     }
 
     #[test]
-    fn heuristic_confidence_is_capped_and_needs_human_stays_low() {
-        let heuristic = record("dr_h", Tier::Heuristic, 0.99);
-        assert_eq!(heuristic.confidence, 0.80);
-        assert_eq!(heuristic.band, Band::Medium);
-        let human = record("dr_n", Tier::NeedsHuman, 0.90);
-        assert_eq!(human.confidence, 0.40);
-        assert_eq!(human.band, Band::Low);
+    fn confidence_above_the_tier_cap_is_rejected() {
+        let heuristic = record_unsealed("dr_h", Tier::Heuristic, 0.99)
+            .seal(BandThresholds::default())
+            .unwrap_err();
+        assert!(matches!(heuristic, ReportError::Confidence { .. }));
+        let human = record_unsealed("dr_n", Tier::NeedsHuman, 0.90)
+            .seal(BandThresholds::default())
+            .unwrap_err();
+        assert!(matches!(human, ReportError::Confidence { .. }));
+        let kept = record("dr_ok", Tier::Heuristic, 0.80);
+        assert_eq!(kept.confidence, 0.80);
+        assert_eq!(kept.band, Band::Medium);
+    }
+
+    #[test]
+    fn band_thresholds_outside_range_or_out_of_order_are_rejected() {
+        assert!(BandThresholds::new(0.85, 0.90).is_err());
+        assert!(BandThresholds::new(1.2, 0.60).is_err());
+        assert!(BandThresholds::new(0.85, -0.1).is_err());
+        let ok = BandThresholds::new(0.85, 0.60).unwrap();
+        assert_eq!(ok, BandThresholds::default());
+    }
+
+    #[test]
+    fn rule_and_build_status_match_the_schema() {
+        let mut raw = record_unsealed("dr_r", Tier::Heuristic, 0.70);
+        raw.rule = Some(Rule {
+            id: "FR-L1-001".to_string(),
+            version: 1,
+        });
+        raw.verification.build = BuildStatus::Pass;
+        let sealed = raw.seal(BandThresholds::default()).unwrap();
+        let json = serde_json::to_value(&sealed).unwrap();
+        assert_eq!(json["rule"]["id"], "FR-L1-001");
+        assert_eq!(json["rule"]["version"], 1);
+        assert_eq!(json["verification"]["build"], "pass");
+        let none = record("dr_n", Tier::NeedsHuman, 0.20);
+        let none_json = serde_json::to_value(&none).unwrap();
+        assert!(none_json["rule"].is_null());
+        assert_eq!(none_json["verification"]["build"], "not run");
     }
 
     #[test]
