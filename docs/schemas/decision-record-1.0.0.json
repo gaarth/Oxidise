@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oxidise.dev/schemas/decision-record-1.0.0.json",
+  "title": "Oxidise Decision Record 1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "kind",
+    "module",
+    "location",
+    "chosen",
+    "alternatives",
+    "evidence",
+    "verification",
+    "rule",
+    "tier",
+    "confidence",
+    "band",
+    "action",
+    "supersedes"
+  ],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "id": { "type": "string", "minLength": 1 },
+    "kind": { "type": "string", "minLength": 1 },
+    "module": { "type": "string", "minLength": 1 },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["c", "rust"],
+      "properties": {
+        "c": { "type": "string" },
+        "rust": { "type": "string" }
+      }
+    },
+    "chosen": { "type": "string" },
+    "alternatives": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["option", "reason_rejected"],
+        "properties": {
+          "option": { "type": "string" },
+          "reason_rejected": { "type": "string" }
+        }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "summary"],
+        "properties": {
+          "id": { "type": "string" },
+          "type": { "type": "string" },
+          "summary": { "type": "string" }
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["build"],
+      "properties": {
+        "build": { "enum": ["pass", "fail", "not run"] }
+      }
+    },
+    "rule": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "tier": {
+      "enum": ["PROVEN", "VERIFIED", "HEURISTIC", "NEEDS_HUMAN"]
+    },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "band": { "enum": ["HIGH", "MEDIUM", "LOW"] },
+    "action": { "type": "string" },
+    "supersedes": { "type": ["string", "null"] }
+  }
+}
