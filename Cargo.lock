@@ -498,6 +498,15 @@ name = "oxidise-plan"
 version = "0.1.0"
 
 [[package]]
+name = "oxidise-report"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "oxidise-store"
 version = "0.1.0"
 dependencies = [

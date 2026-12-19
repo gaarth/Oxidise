@@ -9,6 +9,7 @@ members = [
     "crates/oxidise-ladder",
     "crates/oxidise-analysis",
     "crates/oxidise-plan",
+    "crates/oxidise-report",
     "crates/oxidise-store",
     "crates/xtask",
 ]

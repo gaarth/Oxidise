@@ -11,6 +11,6 @@ v1 stages that exist in this tree:
 5. `oxidise-ladder` applies L1 rules and rolls a rule back when tests fail.
 6. `oxidise-plan` orders modules. `oxidise` is the CLI.
 
-`oxidise-store` holds IR units in SQLite and content-addressed blobs. Decision Record rows in that store are append-only. `oxidise-analysis` emits evidence from IR schema 1.0.0. Unknown stays unknown. `oxidise-verify` and `oxidise-report` are not in this workspace. `oxidise-llm` and `oxidise-review` are not created in v1.
+`oxidise-store` holds IR units in SQLite and content-addressed blobs. Decision Record rows in that store are append-only. `oxidise-analysis` emits evidence from IR schema 1.0.0. Unknown stays unknown. `oxidise-report` writes Decision Records and HTML, Markdown, and JSON reports. Confidence is capped by evidence tier. `oxidise-verify` is not in this workspace. `oxidise-llm` and `oxidise-review` are not created in v1.
 
 SP-09 has not been measured here. The shim has not been linked against the LLVM tarball here.
