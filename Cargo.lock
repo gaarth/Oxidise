@@ -439,6 +439,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxidise-analysis"
+version = "0.1.0"
+dependencies = [
+ "oxidise-ir",
+ "thiserror",
+]
+
+[[package]]
 name = "oxidise-frontend"
 version = "0.1.0"
 dependencies = [
