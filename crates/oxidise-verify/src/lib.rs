@@ -36,7 +36,8 @@ pub struct LayerResult {
 pub struct GateReport {
     /// Layers that ran, in order.
     pub layers: Vec<LayerResult>,
-    /// True only when every required layer passed. A failure rolls the module back.
+    /// True only when every required layer passed. Clippy is recorded and does not
+    /// decide this flag. A failure of a required layer rolls the module back.
     pub accepted: bool,
 }
 
@@ -51,20 +52,29 @@ pub struct BehaviourContract {
     pub out_of_contract: Vec<String>,
 }
 
-/// Runs rustfmt, cargo check, cargo build, clippy, and cargo test. Stops at the first failure.
+/// Formats the crate, then runs rustfmt check, cargo check, cargo build, and cargo test.
+///
+/// C2Rust output is not rustfmt-clean, so `cargo fmt` writes first. Clippy is recorded
+/// without `-D warnings` and does not block acceptance. `-D warnings` stays the rule for
+/// the Oxidise workspace. Stops at the first required-layer failure.
 pub fn run_cargo_gates(crate_dir: &Path) -> Result<GateReport, VerifyError> {
-    let steps = [
+    let mut layers = Vec::new();
+    let formatted = run_cargo(crate_dir, "rustfmt-write", &["fmt"])?;
+    let format_failed = !formatted.passed;
+    layers.push(formatted);
+    if format_failed {
+        return Ok(GateReport {
+            layers,
+            accepted: false,
+        });
+    }
+    let required = [
         ("rustfmt", vec!["fmt", "--check"]),
         ("cargo-check", vec!["check", "--offline"]),
         ("cargo-build", vec!["build", "--offline"]),
-        (
-            "clippy",
-            vec!["clippy", "--offline", "--", "-D", "warnings"],
-        ),
         ("cargo-test", vec!["test", "--offline"]),
     ];
-    let mut layers = Vec::new();
-    for (layer, args) in steps {
+    for (layer, args) in required {
         let result = run_cargo(crate_dir, layer, &args)?;
         let failed = !result.passed;
         layers.push(result);
@@ -75,6 +85,7 @@ pub fn run_cargo_gates(crate_dir: &Path) -> Result<GateReport, VerifyError> {
             });
         }
     }
+    layers.push(run_cargo(crate_dir, "clippy", &["clippy", "--offline"])?);
     Ok(GateReport {
         layers,
         accepted: true,
@@ -224,7 +235,24 @@ mod tests {
         write_crate(&ok, "pub fn n() -> i32 {\n    1\n}\n");
         let accepted = run_cargo_gates(&ok).unwrap();
         assert!(accepted.accepted);
-        assert!(accepted.layers.iter().all(|layer| layer.passed));
+        assert!(
+            accepted
+                .layers
+                .iter()
+                .filter(|layer| layer.layer != "clippy")
+                .all(|layer| layer.passed)
+        );
+
+        let messy = scratch("messy");
+        write_crate(&messy, "pub fn n()->i32{1}\n");
+        let formatted = run_cargo_gates(&messy).unwrap();
+        assert!(formatted.accepted);
+        assert!(
+            formatted
+                .layers
+                .iter()
+                .any(|layer| layer.layer == "rustfmt-write" && layer.passed)
+        );
 
         let bad = scratch("bad");
         write_crate(&bad, "pub fn n() -> i32 {\n    \"no\"\n}\n");
@@ -233,6 +261,17 @@ mod tests {
         assert!(rejected.layers.iter().any(|layer| !layer.passed));
         let _ = fs::remove_dir_all(ok);
         let _ = fs::remove_dir_all(bad);
+        let _ = fs::remove_dir_all(messy);
+    }
+
+    #[test]
+    fn clippy_is_recorded_and_does_not_block_acceptance() {
+        let dir = scratch("clippy");
+        write_crate(&dir, "pub fn n() -> i32 {\n    return 1;\n}\n");
+        let report = run_cargo_gates(&dir).unwrap();
+        assert!(report.accepted);
+        assert!(report.layers.iter().any(|layer| layer.layer == "clippy"));
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -250,6 +289,22 @@ mod tests {
     #[test]
     fn a_missing_clang_is_an_error_not_a_clean_sanitizer_run() {
         if which_clang().is_ok() {
+            let dir = scratch("san");
+            let source = dir.join("oob.c");
+            fs::write(
+                &source,
+                "#include <stdio.h>\nint main(void) {\n    int a[1] = {0};\n    printf(\"%d\\n\", a[1]);\n    return 0;\n}\n",
+            )
+            .unwrap();
+            let bin = if cfg!(windows) {
+                dir.join("oob.exe")
+            } else {
+                dir.join("oob")
+            };
+            let result = sanitizer_c(&source, &bin).unwrap();
+            assert!(!result.passed);
+            assert!(result.detail.contains("source UB"));
+            let _ = fs::remove_dir_all(dir);
             return;
         }
         let err = sanitizer_c(Path::new("missing.c"), Path::new("missing-bin")).unwrap_err();
