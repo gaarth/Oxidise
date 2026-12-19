@@ -93,23 +93,17 @@ impl Store {
         })?;
         let hash = blake3::hash(&json).to_hex().to_string();
         fs::write(self.blob_dir.join(&hash), &json)?;
+        let tx = self.conn.unchecked_transaction()?;
         for unit in &bundle.units {
-            self.put_unit(unit)?;
+            put_unit_row(&tx, unit)?;
         }
+        tx.commit()?;
         Ok(hash)
     }
 
     /// Inserts or replaces one translation unit by id. The previous blob stays on disk.
     pub fn put_unit(&self, unit: &TranslationUnit) -> Result<(), StoreError> {
-        let json = serde_json::to_string(unit).map_err(|err| StoreError::Codec {
-            detail: err.to_string(),
-        })?;
-        self.conn.execute(
-            "INSERT INTO units (id, content_hash, json) VALUES (?1, ?2, ?3)
-             ON CONFLICT(id) DO UPDATE SET content_hash = excluded.content_hash, json = excluded.json",
-            rusqlite::params![unit.id, unit.content_hash, json],
-        )?;
-        Ok(())
+        put_unit_row(&self.conn, unit)
     }
 
     /// Loads one unit by id.
@@ -127,7 +121,14 @@ impl Store {
     }
 
     /// Reads a previously stored bundle blob by content hash.
+    ///
+    /// `hash` must be 64 lowercase hex characters. Any other value is [`StoreError::Missing`].
     pub fn get_blob(&self, hash: &str) -> Result<IrBundle, StoreError> {
+        if !is_blob_hash(hash) {
+            return Err(StoreError::Missing {
+                id: hash.to_string(),
+            });
+        }
         let path = self.blob_dir.join(hash);
         if !path.is_file() {
             return Err(StoreError::Missing {
@@ -141,7 +142,10 @@ impl Store {
     }
 
     /// Appends a Decision Record JSON row. A later write with the same id inserts a new row.
+    ///
+    /// The JSON must name the same `id` and `schema_version` `1.0.0`.
     pub fn append_record(&self, id: &str, json: &str) -> Result<i64, StoreError> {
+        check_record_json(id, json)?;
         self.conn.execute(
             "INSERT INTO records (id, json) VALUES (?1, ?2)",
             rusqlite::params![id, json],
@@ -164,6 +168,46 @@ impl Store {
         }
         Ok(history)
     }
+}
+
+fn put_unit_row(conn: &Connection, unit: &TranslationUnit) -> Result<(), StoreError> {
+    let json = serde_json::to_string(unit).map_err(|err| StoreError::Codec {
+        detail: err.to_string(),
+    })?;
+    conn.execute(
+        "INSERT INTO units (id, content_hash, json) VALUES (?1, ?2, ?3)
+         ON CONFLICT(id) DO UPDATE SET content_hash = excluded.content_hash, json = excluded.json",
+        rusqlite::params![unit.id, unit.content_hash, json],
+    )?;
+    Ok(())
+}
+
+fn is_blob_hash(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn check_record_json(id: &str, json: &str) -> Result<(), StoreError> {
+    let value: serde_json::Value = serde_json::from_str(json).map_err(|err| StoreError::Codec {
+        detail: err.to_string(),
+    })?;
+    if value.get("id").and_then(serde_json::Value::as_str) != Some(id) {
+        return Err(StoreError::Codec {
+            detail: format!("record id does not match {id}"),
+        });
+    }
+    if value
+        .get("schema_version")
+        .and_then(serde_json::Value::as_str)
+        != Some("1.0.0")
+    {
+        return Err(StoreError::Codec {
+            detail: "record schema_version is not 1.0.0".to_string(),
+        });
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -240,10 +284,16 @@ mod tests {
     fn a_second_record_write_appends_and_keeps_the_first_row() {
         let (store, root) = open_temp();
         let first = store
-            .append_record("dr_1", "{\"id\":\"dr_1\",\"chosen\":\"raw\"}")
+            .append_record(
+                "dr_1",
+                "{\"schema_version\":\"1.0.0\",\"id\":\"dr_1\",\"chosen\":\"raw\"}",
+            )
             .unwrap();
         let second = store
-            .append_record("dr_1", "{\"id\":\"dr_1\",\"chosen\":\"slice\"}")
+            .append_record(
+                "dr_1",
+                "{\"schema_version\":\"1.0.0\",\"id\":\"dr_1\",\"chosen\":\"slice\"}",
+            )
             .unwrap();
         assert!(second > first);
         let history = store.record_history("dr_1").unwrap();
@@ -258,6 +308,31 @@ mod tests {
         let (store, root) = open_temp();
         let err = store.get_unit("no-such-unit").unwrap_err();
         assert!(err.to_string().contains("FR-IR-004"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_blob_hash_with_dot_dot_is_missing_and_does_not_leave_the_store() {
+        let (store, root) = open_temp();
+        fs::write(root.join("oxidise.toml"), "secret = true\n").unwrap();
+        let err = store.get_blob("../oxidise.toml").unwrap_err();
+        assert!(matches!(err, StoreError::Missing { .. }));
+        let outside = store.get_blob("..\\oxidise.toml").unwrap_err();
+        assert!(matches!(outside, StoreError::Missing { .. }));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn append_record_rejects_a_mismatched_id_or_schema_version() {
+        let (store, root) = open_temp();
+        let bad_id = store
+            .append_record("dr_1", "{\"schema_version\":\"1.0.0\",\"id\":\"dr_other\"}")
+            .unwrap_err();
+        assert!(matches!(bad_id, StoreError::Codec { .. }));
+        let bad_schema = store
+            .append_record("dr_1", "{\"schema_version\":\"0.9.0\",\"id\":\"dr_1\"}")
+            .unwrap_err();
+        assert!(matches!(bad_schema, StoreError::Codec { .. }));
         let _ = fs::remove_dir_all(root);
     }
 }
