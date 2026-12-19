@@ -1,0 +1,16 @@
+Bundled SQLite 3.55.0 from libsqlite3-sys 0.41.0 (rusqlite 0.44.0, feature bundled).
+The version string is `SQLITE_VERSION` in that crate's `sqlite3/sqlite3.h`.
+
+The sqlite3.h header shipped in that crate begins:
+
+The author disclaims copyright to this source code.  In place of
+a legal notice, here is a blessing:
+
+   May you do good and not evil.
+   May you find forgiveness for yourself and forgive others.
+   May you share freely, never taking more than you give.
+
+libsqlite3-sys README: SQLite is in the public domain, as described at
+https://www.sqlite.org/copyright.html.
+
+rusqlite and libsqlite3-sys themselves are MIT. See the crate LICENSE files.

@@ -1,0 +1,263 @@
+//! SQLite store for IR units and append-only Decision Record rows.
+
+#![deny(missing_docs)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use oxidise_ir::{IrBundle, TranslationUnit, codec};
+use rusqlite::{Connection, OptionalExtension};
+use thiserror::Error;
+
+/// Store failure. A missing row is an error, not an empty success.
+#[derive(Debug, Error)]
+pub enum StoreError {
+    /// SQLite rejected the statement.
+    #[error("FR-IR-004: sqlite: {detail}")]
+    Sqlite {
+        /// SQLite or rusqlite text.
+        detail: String,
+    },
+    /// A blob or directory could not be read or written.
+    #[error("FR-IR-004: io: {detail}")]
+    Io {
+        /// OS error text.
+        detail: String,
+    },
+    /// IR JSON could not be sealed or parsed.
+    #[error("FR-IR-003: {detail}")]
+    Codec {
+        /// Codec error text.
+        detail: String,
+    },
+    /// The requested unit or record id is absent.
+    #[error("FR-IR-004: no row for {id}")]
+    Missing {
+        /// Requested id.
+        id: String,
+    },
+}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(err: rusqlite::Error) -> Self {
+        Self::Sqlite {
+            detail: err.to_string(),
+        }
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Io {
+            detail: err.to_string(),
+        }
+    }
+}
+
+/// Open database plus the blob directory beside it.
+pub struct Store {
+    conn: Connection,
+    blob_dir: PathBuf,
+}
+
+impl Store {
+    /// Opens or creates `db_path` and `blob_dir`.
+    pub fn open(db_path: &Path, blob_dir: &Path) -> Result<Self, StoreError> {
+        fs::create_dir_all(blob_dir)?;
+        let conn = Connection::open(db_path)?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS units (
+                id TEXT PRIMARY KEY,
+                content_hash TEXT NOT NULL,
+                json TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS records (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                id TEXT NOT NULL,
+                json TEXT NOT NULL
+            );",
+        )?;
+        Ok(Self {
+            conn,
+            blob_dir: blob_dir.to_path_buf(),
+        })
+    }
+
+    /// Writes every unit in `bundle` and a content-addressed blob of the bundle JSON.
+    pub fn put_bundle(&self, bundle: &IrBundle) -> Result<String, StoreError> {
+        bundle.check_version().map_err(|err| StoreError::Codec {
+            detail: err.to_string(),
+        })?;
+        let json = codec::to_json(bundle).map_err(|err| StoreError::Codec {
+            detail: err.to_string(),
+        })?;
+        let hash = blake3::hash(&json).to_hex().to_string();
+        fs::write(self.blob_dir.join(&hash), &json)?;
+        for unit in &bundle.units {
+            self.put_unit(unit)?;
+        }
+        Ok(hash)
+    }
+
+    /// Inserts or replaces one translation unit by id. The previous blob stays on disk.
+    pub fn put_unit(&self, unit: &TranslationUnit) -> Result<(), StoreError> {
+        let json = serde_json::to_string(unit).map_err(|err| StoreError::Codec {
+            detail: err.to_string(),
+        })?;
+        self.conn.execute(
+            "INSERT INTO units (id, content_hash, json) VALUES (?1, ?2, ?3)
+             ON CONFLICT(id) DO UPDATE SET content_hash = excluded.content_hash, json = excluded.json",
+            rusqlite::params![unit.id, unit.content_hash, json],
+        )?;
+        Ok(())
+    }
+
+    /// Loads one unit by id.
+    pub fn get_unit(&self, id: &str) -> Result<TranslationUnit, StoreError> {
+        let json: Option<String> = self
+            .conn
+            .query_row("SELECT json FROM units WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        let json = json.ok_or_else(|| StoreError::Missing { id: id.to_string() })?;
+        serde_json::from_str(&json).map_err(|err| StoreError::Codec {
+            detail: err.to_string(),
+        })
+    }
+
+    /// Reads a previously stored bundle blob by content hash.
+    pub fn get_blob(&self, hash: &str) -> Result<IrBundle, StoreError> {
+        let path = self.blob_dir.join(hash);
+        if !path.is_file() {
+            return Err(StoreError::Missing {
+                id: hash.to_string(),
+            });
+        }
+        let bytes = fs::read(path)?;
+        codec::from_json(&bytes).map_err(|err| StoreError::Codec {
+            detail: err.to_string(),
+        })
+    }
+
+    /// Appends a Decision Record JSON row. A later write with the same id inserts a new row.
+    pub fn append_record(&self, id: &str, json: &str) -> Result<i64, StoreError> {
+        self.conn.execute(
+            "INSERT INTO records (id, json) VALUES (?1, ?2)",
+            rusqlite::params![id, json],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Returns every stored JSON body for `id`, oldest first.
+    pub fn record_history(&self, id: &str) -> Result<Vec<String>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT json FROM records WHERE id = ?1 ORDER BY seq ASC")?;
+        let rows = stmt.query_map([id], |row| row.get(0))?;
+        let mut history = Vec::new();
+        for row in rows {
+            history.push(row?);
+        }
+        if history.is_empty() {
+            return Err(StoreError::Missing { id: id.to_string() });
+        }
+        Ok(history)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oxidise_ir::{
+        BasicBlock, Function, IrBundle, PointerFact, PointerKind, SourceLocation, TranslationUnit,
+        id::stable_id, seal,
+    };
+
+    fn sample_unit() -> TranslationUnit {
+        let location = SourceLocation {
+            file: "demo.c".to_string(),
+            line: 3,
+            column: 1,
+        };
+        seal(TranslationUnit {
+            id: stable_id("tu", "demo", "demo.c", 3, 1),
+            path: "demo.c".to_string(),
+            failure: None,
+            functions: vec![Function {
+                id: stable_id("function", "demo", "demo.c", 3, 1),
+                name: "demo".to_string(),
+                location,
+                parameters: vec![],
+                return_type: "int".to_string(),
+                blocks: vec![BasicBlock {
+                    id: "b0".to_string(),
+                    successors: vec![],
+                }],
+                macro_chain: vec![],
+                memory_ops: vec![],
+                pointers: vec![PointerFact {
+                    id: stable_id("pointer", "p", "demo.c", 3, 1),
+                    name: "p".to_string(),
+                    kind: PointerKind::Unknown,
+                    length_param: None,
+                }],
+                lifts: vec![],
+                unsafe_blocks: vec![],
+            }],
+            structs: vec![],
+            includes: vec![],
+            gnu_flags: vec![],
+            macro_chain_missing: false,
+            content_hash: String::new(),
+        })
+        .unwrap()
+    }
+
+    fn open_temp() -> (Store, PathBuf) {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let root = std::env::temp_dir().join(format!("oxidise-store-{nanos}"));
+        fs::create_dir_all(&root).unwrap();
+        let store = Store::open(&root.join("store.sqlite"), &root.join("blobs")).unwrap();
+        (store, root)
+    }
+
+    #[test]
+    fn a_bundle_round_trips_through_the_store() {
+        let (store, root) = open_temp();
+        let unit = sample_unit();
+        let bundle = IrBundle::new(vec![unit.clone()]);
+        let hash = store.put_bundle(&bundle).unwrap();
+        assert_eq!(store.get_unit(&unit.id).unwrap(), unit);
+        assert_eq!(store.get_blob(&hash).unwrap(), bundle);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_second_record_write_appends_and_keeps_the_first_row() {
+        let (store, root) = open_temp();
+        let first = store
+            .append_record("dr_1", "{\"id\":\"dr_1\",\"chosen\":\"raw\"}")
+            .unwrap();
+        let second = store
+            .append_record("dr_1", "{\"id\":\"dr_1\",\"chosen\":\"slice\"}")
+            .unwrap();
+        assert!(second > first);
+        let history = store.record_history("dr_1").unwrap();
+        assert_eq!(history.len(), 2);
+        assert!(history[0].contains("raw"));
+        assert!(history[1].contains("slice"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_missing_unit_is_an_error() {
+        let (store, root) = open_temp();
+        let err = store.get_unit("no-such-unit").unwrap_err();
+        assert!(err.to_string().contains("FR-IR-004"));
+        let _ = fs::remove_dir_all(root);
+    }
+}
