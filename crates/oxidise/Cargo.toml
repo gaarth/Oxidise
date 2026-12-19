@@ -1,0 +1,23 @@
+[package]
+name = "oxidise"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Oxidise command line"
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+oxidise-ingest = { path = "../oxidise-ingest", version = "0.1.0" }
+oxidise-ir = { path = "../oxidise-ir", version = "0.1.0" }
+oxidise-l0 = { path = "../oxidise-l0", version = "0.1.0" }
+oxidise-ladder = { path = "../oxidise-ladder", version = "0.1.0" }
+oxidise-plan = { path = "../oxidise-plan", version = "0.1.0" }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+[[bin]]
+name = "oxidise"
+path = "src/main.rs"

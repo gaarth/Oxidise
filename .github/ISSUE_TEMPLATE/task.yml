@@ -1,0 +1,10 @@
+name: Task
+description: A milestone task or a bug
+body:
+  - type: input
+    id: requirement
+    attributes:
+      label: Corpus tier or requirement id
+      description: A tier such as A or B, or a requirement id such as FR-ING-001.
+    validations:
+      required: true

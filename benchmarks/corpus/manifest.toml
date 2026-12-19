@@ -1,0 +1,13 @@
+schema = "1"
+
+[[gap]]
+tier = "A"
+required = 10
+listed = 0
+reason = "No Tier A project has a recorded licence review. Code with an unclear licence is not vendored."
+
+[[gap]]
+tier = "B"
+required = 15
+listed = 0
+reason = "No Tier B project has a recorded licence review. Code with an unclear licence is not vendored."

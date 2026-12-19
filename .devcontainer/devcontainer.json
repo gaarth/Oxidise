@@ -1,0 +1,12 @@
+{
+  "name": "Oxidise",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "workspaceFolder": "/workspaces/Oxidise",
+  "remoteUser": "oxidise",
+  "containerEnv": {
+    "LLVM_PREFIX": "/opt/llvm",
+    "CMAKE_CXX_STANDARD": "20"
+  }
+}

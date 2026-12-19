@@ -1,0 +1,14 @@
+# Changelog
+
+## [Unreleased]
+
+- Pin Rust 1.100.1, the workspace, and the LLVM 23.1.7 devcontainer.
+- Add the clang shim protocol client and `cargo xtask build-shim`.
+- Record the C2Rust `e9ccd715` licence and an unmeasured SP-09 result.
+- Add the walking-skeleton layout probe and the M1.1 hygiene files.
+- Add `oxidise init` for CMake and Make projects.
+- Publish IR schema 1.0.0 with JSON and a length-prefixed codec.
+- Map shim JSON into IR, including partial TU failure.
+- Add `L0Engine`, the c2rust backend, a test double, and source mapping.
+- Add L1 Box/Vec, slice, Option, and unsafe-isolation rules, plus `extern "C"` shims.
+- Print the corpus licence gap from `oxidise bench`.

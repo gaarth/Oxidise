@@ -1,0 +1,10 @@
+Oxidise
+Copyright 2026 Oxidise contributors
+
+This product includes C2Rust, used as a pinned subprocess and not a fork.
+Commit: e9ccd715597f7d63e8635629f4450e040a230118
+Tag: v0.22.1
+Licence: BSD-3-Clause
+Copyright: 2017-2019 Galois, Inc., Immunant, Inc.
+The licence text is third_party/licenses/c2rust-e9ccd715-LICENSE.
+Galois, Inc. and Immunant, Inc. do not endorse Oxidise.

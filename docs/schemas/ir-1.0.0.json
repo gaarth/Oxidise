@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oxidise.dev/schemas/ir-1.0.0.json",
+  "title": "Oxidise IR bundle 1.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "units"],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "units": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unit" }
+    }
+  },
+  "$defs": {
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "path", "failure", "functions", "structs", "includes", "gnu_flags", "macro_chain_missing", "content_hash"],
+      "properties": {
+        "id": { "type": "string" },
+        "path": { "type": "string" },
+        "failure": { "type": ["string", "null"] },
+        "functions": { "type": "array" },
+        "structs": { "type": "array" },
+        "includes": { "type": "array", "items": { "type": "string" } },
+        "gnu_flags": { "type": "array", "items": { "type": "string" } },
+        "macro_chain_missing": { "type": "boolean" },
+        "content_hash": { "type": "string" }
+      }
+    }
+  }
+}

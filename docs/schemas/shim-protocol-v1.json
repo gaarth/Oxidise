@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oxidise.dev/schemas/shim-protocol-v1.json",
+  "title": "oxidise-clang-shim protocol v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol_version", "units"],
+  "properties": {
+    "protocol_version": { "const": "1" },
+    "units": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unit" }
+    }
+  },
+  "$defs": {
+    "unit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "failure", "includes", "gnu_flags", "functions", "structs"],
+      "properties": {
+        "path": { "type": "string" },
+        "failure": { "type": ["string", "null"] },
+        "includes": { "type": "array", "items": { "type": "string" } },
+        "gnu_flags": { "type": "array", "items": { "type": "string" } },
+        "functions": { "type": "array" },
+        "structs": { "type": "array" }
+      }
+    }
+  }
+}
