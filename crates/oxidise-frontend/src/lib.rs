@@ -312,7 +312,8 @@ fn convert_function(function: &ShimFunction) -> Function {
     let memory_ops = function
         .calls
         .iter()
-        .filter_map(|call| memory_op(function, call, &frees))
+        .enumerate()
+        .filter_map(|(index, call)| memory_op(function, index, call, &frees))
         .collect();
     let pointers = function
         .pointers
@@ -351,10 +352,16 @@ fn convert_function(function: &ShimFunction) -> Function {
     }
 }
 
-fn memory_op(function: &ShimFunction, call: &ShimCall, frees: &[&str]) -> Option<MemoryOp> {
+/// The call's index in body order is part of the id, so two calls to the same callee differ.
+fn memory_op(
+    function: &ShimFunction,
+    index: usize,
+    call: &ShimCall,
+    frees: &[&str],
+) -> Option<MemoryOp> {
     let id = stable_id(
         "call",
-        &call.callee,
+        &format!("{}#{index}", call.callee),
         &function.location.file,
         function.location.line,
         function.location.column,
@@ -472,6 +479,31 @@ mod tests {
             bundle.units[0].functions[0].id,
             again.units[0].functions[0].id
         );
+    }
+
+    #[test]
+    fn two_allocations_in_one_function_have_distinct_stable_ids() {
+        let mut output = demo_output();
+        output.units[0].functions[0].calls.insert(
+            1,
+            ShimCall {
+                callee: "malloc".to_string(),
+                target: "q".to_string(),
+            },
+        );
+        let ids = |bundle: &IrBundle| -> Vec<String> {
+            bundle.units[0].functions[0]
+                .memory_ops
+                .iter()
+                .map(|op| match op {
+                    MemoryOp::Alloc { id, .. } | MemoryOp::Free { id, .. } => id.clone(),
+                })
+                .collect()
+        };
+        let first = ids(&to_bundle(&output).unwrap());
+        assert_eq!(first.len(), 3);
+        assert_ne!(first[0], first[1]);
+        assert_eq!(first, ids(&to_bundle(&output).unwrap()));
     }
 
     #[test]
