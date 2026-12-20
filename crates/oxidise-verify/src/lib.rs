@@ -124,7 +124,9 @@ pub fn layout_equal(
     }
 }
 
-/// Compiles `source` with Clang ASan and UBSan. A missing Clang is an error, not a clean inventory.
+/// Compiles `source` with Clang ASan and UBSan. A missing Clang, or a Clang that
+/// cannot build with `-fsanitize=address,undefined`, is an error naming FR-VER-005,
+/// not a failed layer and not a clean inventory.
 pub fn sanitizer_c(source: &Path, out_bin: &Path) -> Result<LayerResult, VerifyError> {
     let clang = which_clang()?;
     let output = Command::new(&clang)
@@ -144,10 +146,16 @@ pub fn sanitizer_c(source: &Path, out_bin: &Path) -> Result<LayerResult, VerifyE
         String::from_utf8_lossy(&output.stderr)
     );
     if !output.status.success() {
-        return Ok(LayerResult {
-            layer: "sanitizer-c".to_string(),
-            passed: false,
-            detail,
+        return Err(VerifyError::Tool {
+            requirement: "FR-VER-005",
+            detail: if detail.is_empty() {
+                format!(
+                    "{} cannot build with -fsanitize=address,undefined",
+                    clang.display()
+                )
+            } else {
+                detail
+            },
         });
     }
     let run = Command::new(out_bin)
@@ -301,9 +309,17 @@ mod tests {
             } else {
                 dir.join("oob")
             };
-            let result = sanitizer_c(&source, &bin).unwrap();
-            assert!(!result.passed);
-            assert!(result.detail.contains("source UB"));
+            match sanitizer_c(&source, &bin) {
+                Ok(result) => {
+                    assert!(!result.passed);
+                    assert!(result.detail.contains("source UB"));
+                }
+                Err(err) => {
+                    let text = err.to_string();
+                    assert!(text.contains("FR-VER-005"));
+                    assert!(!text.contains("clean"));
+                }
+            }
             let _ = fs::remove_dir_all(dir);
             return;
         }
