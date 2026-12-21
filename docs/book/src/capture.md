@@ -1,0 +1,32 @@
+# Capture a C project
+
+Start with a C project whose original tests run successfully. This chapter uses a CMake project with CTest and exports its compilation database for Oxidise.
+
+Open the Oxidise repository in its devcontainer. Run the commands below from the Oxidise checkout, with the C project available to the container. Set `project` to its absolute path.
+
+```sh
+project=/workspaces/example-c-library
+cmake -S "$project" -B "$project/build" -G Ninja -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+cmake --build "$project/build"
+ctest --test-dir "$project/build" --output-on-failure
+```
+
+Resolve any original test failures before using the results as a migration baseline. CMake writes the database in the build directory. Oxidise reads the copy at the project root.
+
+```sh
+test -f "$project/compile_commands.json" ||
+  cp "$project/build/compile_commands.json" "$project/compile_commands.json"
+```
+
+If a root database already exists, check that it represents the build configuration you just tested.
+
+Preview the manifest hash with a dry run, then capture the same project. The `--container` flag records that you ran the capture in a container.
+
+```sh
+cargo run -p oxidise -- --json init "$project" --container --dry-run
+cargo run -p oxidise -- --json init "$project" --container
+```
+
+The first command prints the hash with `"dry_run":true` and leaves `oxidise.toml` alone. The second prints the hash with `"dry_run":false` and writes `oxidise.toml` in the C project. The hashes should match if the capture inputs stayed the same.
+
+Open `oxidise.toml` and check the build system, compilation database path, test command, and toolchain facts. Review any recorded capture problems, including missing toolchain facts or malformed compile commands. By default, `third_party/` and `vendor/` are excluded. Keep the manifest with the compilation database and the original test results so you can reproduce the capture.
