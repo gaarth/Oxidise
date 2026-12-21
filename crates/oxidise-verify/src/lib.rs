@@ -9,6 +9,8 @@ use thiserror::Error;
 
 /// Sandboxed comparison of executable C and Rust probes.
 pub mod differential;
+/// Size, alignment, and field-offset checks for measured FFI layouts.
+pub mod layout;
 
 /// Verification failure that is not a layer result, such as a missing tool.
 #[derive(Debug, Error)]
