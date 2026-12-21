@@ -30,3 +30,19 @@ cargo run -p oxidise -- --json init "$project" --container
 The first command prints the hash with `"dry_run":true` and leaves `oxidise.toml` alone. The second prints the hash with `"dry_run":false` and writes `oxidise.toml` in the C project. The hashes should match if the capture inputs stayed the same.
 
 Open `oxidise.toml` and check the build system, compilation database path, test command, and toolchain facts. Review any recorded capture problems, including missing toolchain facts or malformed compile commands. By default, `third_party/` and `vendor/` are excluded. Keep the manifest with the compilation database and the original test results so you can reproduce the capture.
+
+## Analyze an existing IR bundle
+
+If you already have a JSON IR bundle emitted by the frontend, set `ir` to its path. Run the preview from the Oxidise checkout to inspect the analysis evidence without creating or modifying the store.
+
+```sh
+ir=/workspaces/example-c-library/project-ir.json
+store=/workspaces/example-c-library/.oxidise
+cargo run -p oxidise -- --json analyze --ir "$ir" --store "$store" --dry-run
+```
+
+The JSON contains the evidence and the IDs of any failed translation units skipped by the analysis. The `stored_bundle` field is null for the dry run. Omit `--dry-run` to store the translation units in `oxidise.sqlite` and retain the original IR bundle in `blobs/` under the store directory. The command returns the stored bundle hash with the evidence.
+
+```sh
+cargo run -p oxidise -- --json analyze --ir "$ir" --store "$store"
+```

@@ -9,6 +9,8 @@ use oxidise_plan::ModuleNode;
 
 use oxidise::{bench, init, migrate, plan_text};
 
+mod analyze;
+
 #[derive(Debug, Parser)]
 #[command(name = "oxidise")]
 struct Cli {
@@ -38,6 +40,18 @@ enum Commands {
         #[arg(long)]
         container: bool,
         /// Print the manifest hash and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Analyze the evidence in an existing IR bundle.
+    Analyze {
+        /// JSON bundle to analyze.
+        #[arg(long)]
+        ir: PathBuf,
+        /// Store directory for the analyzed bundle.
+        #[arg(long)]
+        store: Option<PathBuf>,
+        /// Analyze without writing to the store.
         #[arg(long)]
         dry_run: bool,
     },
@@ -90,6 +104,14 @@ fn run(cli: Cli) -> Result<()> {
                 );
             } else if !cli.quiet {
                 println!("{}", output.hash);
+            }
+        }
+        Commands::Analyze { ir, store, dry_run } => {
+            let report = analyze::run(&ir, store.as_deref(), dry_run)?;
+            if cli.json {
+                println!("{}", analyze::json(&report));
+            } else if !cli.quiet {
+                analyze::print(&report);
             }
         }
         Commands::Plan => {

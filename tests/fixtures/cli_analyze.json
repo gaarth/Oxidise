@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0.0",
+  "units": [
+    {
+      "id": "sample",
+      "path": "sample.c",
+      "failure": null,
+      "functions": [{
+        "id": "allocate",
+        "name": "allocate",
+        "location": {"file": "sample.c", "line": 1, "column": 1},
+        "parameters": [],
+        "return_type": "void",
+        "blocks": [],
+        "macro_chain": [],
+        "memory_ops": [{"op": "alloc", "id": "call", "target": "p", "shape": "object", "freed": false}],
+        "pointers": [],
+        "lifts": [],
+        "unsafe_blocks": []
+      }],
+      "structs": [],
+      "includes": [],
+      "gnu_flags": [],
+      "macro_chain_missing": false,
+      "content_hash": ""
+    }
+  ]
+}
