@@ -17,6 +17,7 @@ oxidise-l0 = { path = "../oxidise-l0", version = "0.1.0" }
 oxidise-ladder = { path = "../oxidise-ladder", version = "0.1.0" }
 oxidise-plan = { path = "../oxidise-plan", version = "0.1.0" }
 oxidise-store = { version = "0.1.0", path = "../oxidise-store" }
+oxidise-verify = { version = "0.1.0", path = "../oxidise-verify" }
 serde_json.workspace = true
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
