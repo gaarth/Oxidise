@@ -435,6 +435,7 @@ dependencies = [
  "oxidise-l0",
  "oxidise-ladder",
  "oxidise-plan",
+ "oxidise-report",
  "oxidise-store",
  "serde_json",
  "tracing",
