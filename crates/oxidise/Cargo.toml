@@ -10,6 +10,7 @@ description = "Oxidise command line"
 [dependencies]
 anyhow = { workspace = true }
 clap = { workspace = true }
+oxidise-analysis = { path = "../oxidise-analysis", version = "0.1.0" }
 oxidise-ingest = { path = "../oxidise-ingest", version = "0.1.0" }
 oxidise-ir = { path = "../oxidise-ir", version = "0.1.0" }
 oxidise-l0 = { path = "../oxidise-l0", version = "0.1.0" }
