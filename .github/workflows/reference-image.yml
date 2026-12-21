@@ -18,7 +18,7 @@ jobs:
           work="$RUNNER_TEMP/tiny-c"
           mkdir -p "$work"
           printf '%s\n' 'int add(int a, int b) { return a + b; }' > "$work/probe.c"
-          printf '%s\n' '[{"directory":"'"$work"'","command":"clang -c probe.c","file":"probe.c"}]' > "$work/compile_commands.json"
+          printf '%s\n' '[{"directory":"/work","command":"clang -c probe.c","file":"probe.c"}]' > "$work/compile_commands.json"
           chmod -R a+rwX "$work"
           docker run --rm --network none -v "$work:/work" -w /work oxidise-reference \
             bash -lc 'c2rust transpile --help >/dev/null && c2rust transpile compile_commands.json --emit-build-files --output-dir /work/out && test -f /work/out/Cargo.toml && find /work/out -name "*.rs" | grep -q . && rustup run nightly-2023-04-15 cargo check --offline --manifest-path /work/out/Cargo.toml'
