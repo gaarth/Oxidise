@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Analyze an IR bundle from the CLI and optionally store it in SQLite.
 - Fix the Clang shim build with the pinned LLVM 23.1.7 distribution.
 - Keep unresolved free operands separate and restart repeated-free tracking at named allocations.
 - Add cargo gates, differential comparison, layout checks, and a sanitizer runner.
