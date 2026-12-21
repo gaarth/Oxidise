@@ -1,0 +1,16 @@
+# scenario|pointer|accepts null|true length|frontend length hint|source scenario
+# true length names the argument that counts the elements accessed through the pointer.
+# accepts null describes an explicit NULL-handling path in the source scenario.
+# The hint models the shim's len or <pointer>_len naming rule, including its misses.
+guarded_checksum|data|yes|len|len|if (!data) return 0; for (int i = 0; i < len; ++i) sum += data[i];
+guarded_sum|values|yes|count|-|if (!values) return -1; for (int i = 0; i < count; ++i) sum += values[i];
+scalar_with_other_length|value|no|-|len|return *value + len;
+wrong_length_name|data|no|count|len|for (int i = 0; i < count; ++i) data[i] = len;
+specific_length|buf|no|buf_len|buf_len|for (int i = 0; i < buf_len; ++i) buf[i] = len;
+string_scan|text|yes|-|-|if (!text) return 0; while (text[n]) ++n;
+left_buffer|left|no|left_len|left_len|for (int i = 0; i < left_len; ++i) left[i] = 0;
+right_buffer|right|no|right_count|-|for (int i = 0; i < right_count; ++i) right[i] = 0;
+incoming_result|result|yes|-|len|if (!result) return -1; *result = *len;
+bounded_fill|items|no|capacity|-|for (int i = 0; i < capacity; ++i) items[i] = 1;
+tagged_scalar|value|no|-|-|return *value == tag;
+nullable_scalar|out|yes|-|-|if (out) *out = 10;
