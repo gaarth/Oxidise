@@ -1,0 +1,11 @@
+[package]
+name = "oxidise-verify"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Verification layer runners and structured results"
+
+[dependencies]
+thiserror = { workspace = true }

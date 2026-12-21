@@ -11,6 +11,7 @@ members = [
     "crates/oxidise-plan",
     "crates/oxidise-report",
     "crates/oxidise-store",
+    "crates/oxidise-verify",
     "crates/xtask",
 ]
 
