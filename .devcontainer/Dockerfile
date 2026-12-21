@@ -104,6 +104,7 @@ ENV PATH="/usr/local/cargo/bin:/opt/llvm/bin:${PATH}"
 
 RUN test -r "$(/usr/lib/llvm-18/bin/clang -print-resource-dir)/include/stddef.h" \
     && c2rust transpile --help >/dev/null \
+    && if id -u ubuntu >/dev/null 2>&1; then userdel --remove ubuntu; fi \
     && useradd --create-home --uid 1000 --shell /bin/bash oxidise \
     && mkdir -p /workspaces/Oxidise \
     && chown oxidise:oxidise /workspaces/Oxidise /usr/local/cargo /usr/local/rustup
