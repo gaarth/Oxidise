@@ -2,6 +2,8 @@
 
 #![deny(missing_docs)]
 
+use std::collections::HashSet;
+
 use oxidise_ir::{Function, IrBundle, MemoryOp, PointerKind};
 use thiserror::Error;
 
@@ -85,12 +87,24 @@ pub fn analyse_function(function: &Function) -> Vec<Evidence> {
 
 fn alloc_free(function: &Function) -> Vec<Evidence> {
     let mut evidence = Vec::new();
-    let mut frees: Vec<&str> = Vec::new();
+    let mut freed_targets = HashSet::new();
     for op in &function.memory_ops {
         match op {
+            MemoryOp::Alloc { id, target, .. } | MemoryOp::Free { id, target }
+                if target.is_empty() =>
+            {
+                evidence.push(fact(
+                    function,
+                    "FR-ANA-002",
+                    id,
+                    "memory operation has no resolved target".to_string(),
+                    EvidenceTier::NeedsHuman,
+                ));
+            }
             MemoryOp::Alloc {
                 id, target, freed, ..
             } => {
+                freed_targets.remove(target.as_str());
                 if *freed {
                     evidence.push(fact(
                         function,
@@ -112,16 +126,17 @@ fn alloc_free(function: &Function) -> Vec<Evidence> {
                 }
             }
             MemoryOp::Free { id, target } => {
-                if frees.contains(&target.as_str()) {
+                if !freed_targets.insert(target.as_str()) {
                     evidence.push(fact(
                         function,
                         "FR-ANA-002",
                         id,
-                        format!("free of {target} appears more than once in this function"),
+                        format!(
+                            "free of {target} appears more than once without an intervening allocation to that target"
+                        ),
                         EvidenceTier::NeedsHuman,
                     ));
                 }
-                frees.push(target);
             }
         }
     }
@@ -286,6 +301,80 @@ mod tests {
                 .iter()
                 .any(|item| item.summary.contains("more than once"))
         );
+    }
+
+    #[test]
+    fn labelled_allocation_fixtures_match_review_candidates() {
+        let mut true_positive = 0;
+        let mut false_positive = 0;
+        let mut false_negative = 0;
+        let mut true_negative = 0;
+        for line in include_str!("../../../tests/fixtures/m14_alloc_free.txt").lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (name, events) = line.split_once(' ').unwrap();
+            let mut labels = Vec::new();
+            let operations = events
+                .split_whitespace()
+                .enumerate()
+                .map(|(index, event)| {
+                    let [kind, target, label] = event.split(':').collect::<Vec<_>>()[..] else {
+                        panic!("invalid fixture event: {event}");
+                    };
+                    assert!(matches!(label, "-" | "leak" | "repeat" | "unknown"));
+                    labels.push(label);
+                    let id = index.to_string();
+                    let target = target.to_string();
+                    match kind {
+                        "alloc" | "paired" => MemoryOp::Alloc {
+                            id,
+                            target,
+                            shape: AllocShape::Object,
+                            freed: kind == "paired",
+                        },
+                        "free" => MemoryOp::Free { id, target },
+                        _ => panic!("unknown operation: {event}"),
+                    }
+                })
+                .collect();
+            let evidence = alloc_free(&function(operations, vec![]));
+            for (index, expected) in labels.into_iter().enumerate() {
+                let observed = evidence
+                    .iter()
+                    .find(|fact| fact.id == format!("fn-demo:FR-ANA-002:{index}"))
+                    .map_or("-", |fact| {
+                        if fact.summary.contains("no resolved target") {
+                            "unknown"
+                        } else if fact.summary.contains("no free") {
+                            "leak"
+                        } else if fact.summary.contains("more than once") {
+                            "repeat"
+                        } else {
+                            "-"
+                        }
+                    });
+                if expected == "unknown" || observed == "unknown" {
+                    assert_eq!(observed, expected, "{name} event {index}");
+                    continue;
+                }
+                match (expected, observed) {
+                    ("-", "-") => true_negative += 1,
+                    ("-", _) => false_positive += 1,
+                    (_, "-") => false_negative += 1,
+                    (expected, observed) if expected == observed => true_positive += 1,
+                    _ => {
+                        false_positive += 1;
+                        false_negative += 1;
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "Straight-line IR fixture counts: TP={true_positive}, FP={false_positive}, FN={false_negative}, TN={true_negative}"
+        );
+        assert!(true_positive > 0 && true_negative > 0);
+        assert_eq!((false_positive, false_negative), (0, 0));
     }
 
     #[test]
