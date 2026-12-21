@@ -97,6 +97,17 @@ pub struct C2RustBackend {
     pub program: PathBuf,
 }
 
+fn transpile_command(program: &Path, request: &TranslateRequest) -> Command {
+    let mut command = Command::new(program);
+    command
+        .arg("transpile")
+        .arg(&request.compile_commands)
+        .arg("--emit-build-files")
+        .arg("--output-dir")
+        .arg(&request.out_dir);
+    command
+}
+
 impl L0Engine for C2RustBackend {
     fn translate(&self, request: &TranslateRequest) -> Result<EngineOutput, L0Error> {
         if let Some(path) = request.sources.iter().find(|path| is_cpp(path)) {
@@ -109,10 +120,7 @@ impl L0Engine for C2RustBackend {
             let text = fs::read_to_string(source).unwrap_or_default();
             flagged.extend(flag_constructs(&text));
         }
-        let output = Command::new(&self.program)
-            .arg("transpile")
-            .arg(&request.compile_commands)
-            .arg("--emit-build-files")
+        let output = transpile_command(&self.program, request)
             .output()
             .map_err(|err| L0Error::Spawn {
                 detail: err.to_string(),
@@ -280,6 +288,26 @@ mod tests {
         };
         let output = read_engine(&engine, &request(root, &root.join("demo.c"))).unwrap();
         assert_eq!(output.items[0].line, Some(3));
+    }
+
+    #[test]
+    fn c2rust_gets_the_requested_output_directory_as_one_argument() {
+        let root = Path::new("/proj");
+        let mut request = request(root, &root.join("demo.c"));
+        request.out_dir = root.join("rust output");
+        let command = transpile_command(Path::new("c2rust"), &request);
+        let args: Vec<_> = command.get_args().collect();
+
+        assert_eq!(
+            args,
+            [
+                std::ffi::OsStr::new("transpile"),
+                request.compile_commands.as_os_str(),
+                std::ffi::OsStr::new("--emit-build-files"),
+                std::ffi::OsStr::new("--output-dir"),
+                request.out_dir.as_os_str(),
+            ]
+        );
     }
 
     #[test]
