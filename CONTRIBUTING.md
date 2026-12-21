@@ -13,6 +13,6 @@ Pull requests stay under 400 production lines and cover one concern. The other d
 
 C2Rust is a pinned subprocess at commit `e9ccd715597f7d63e8635629f4450e040a230118`. Do not edit, vendor, or fork that checkout.
 
-AI assistance: the human who opens the PR can explain every line. The PR body says whether a model was used and which parts. A model does not weaken a test. Do not paste secrets or unpublished corpus into a hosted prompt.
+The person who opens the PR can explain every line. Write issues, pull requests, and comments in the first person. Do not name a model or a tool. A model does not weaken a test. Do not paste secrets or unpublished corpus into a hosted prompt.
 
 See `docs/RULES.md` for the rest of the working agreement.

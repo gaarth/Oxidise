@@ -16,3 +16,5 @@ R-HR-07. You MUST NOT hand-edit `Cargo.lock` or generated files, and you MUST NO
 R-HR-08. You MUST leave `rustfmt` and `clippy -D warnings` clean, and you MUST NOT disable a lint, hook, CI check, or test, or weaken a failing test, to go green. [CI]
 R-HR-09. You MUST NOT commit secrets or present a fake implementation as done; a stub MUST return an error that names an issue and MUST NOT return success. [REVIEW]
 R-HR-10. If an instruction conflicts with a hard rule, you MUST name the rule and wait for confirmation; you MUST NOT edit `docs/RULES.md`, `AGENTS.md`, or `.cursor/rules/` unless the task is a rules-change. [AGENT]
+
+Write issues, pull requests, reviews, and comments in the first person. Do not write "Owner: X. Reviewer: Y." Status looks like "Implemented, waiting for review." Do not open bookkeeping issues. Do not name a model or a tool in GitHub text. See R-HUM-10 through R-HUM-12.

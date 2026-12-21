@@ -25,6 +25,6 @@ Plan only. This file does not add a hook, a workflow, or a config. Tools match `
 | R-CFL-02 | Required status checks. A workflow edit that deletes a job is a separate review under R-FOR-07 | First milestone |
 | R-DOD-02 | The fmt, clippy, test, and review checks above. A changelog line is a PR template field in M1.1, not a linter. A CI check that the changelog changed is `[UNVERIFIED]` and is later | First milestone for fmt, clippy, tests, and review. Later for a changelog bot |
 
-PR template fields to add in M1.1, not created here: what, why, how verified, risks, AI assistance. Labels to add beside the master's list: `rules-change`, `interface-change`. `[ASSUMPTION]` those two labels.
+PR template fields: what, why, how verified, risks. Labels beside the master's list: `rules-change`, `interface-change`. `[ASSUMPTION]` those two labels.
 
 CODEOWNERS paths, when that file is created in M1.1, follow `docs/RULES.md` section 4. Do not give one glob two owners. `docs/**`, `.github/**`, and `.devcontainer/**` stay shared: both developers are listed, and the other reviews.

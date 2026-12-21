@@ -32,7 +32,7 @@ R-SES-08. You MUST NOT create `oxidise-llm` or `oxidise-review` during v1, or `o
 
 R-END-01. You MUST run `cargo fmt`, `cargo clippy -- -D warnings`, and the tests that cover the change, and you MUST paste failures into the issue instead of hiding them. [AGENT]
 R-END-02. You MUST rebase onto `main` again before opening or updating the PR. [AGENT]
-R-END-03. You MUST fill the PR body: what, why, how verified, risks, and which parts an agent wrote. [REVIEW]
+R-END-03. You MUST fill the PR body: what, why, how verified, and risks. [REVIEW]
 R-END-04. You MUST state what you could not run (no Docker, no network, no second platform). [REVIEW]
 R-END-05. You MUST leave the branch with no secrets, no build output, and no untracked scratch notes. [HOOK]
 R-END-06. You MUST link the issue and request the other developer as reviewer. [REVIEW]
@@ -108,7 +108,7 @@ R-GIT-06. You MUST NOT force-push `main`, and you MUST force-push a feature bran
 R-GIT-07. You MUST split a PR that mixes two concerns or exceeds 400 production lines, or the body MUST say why it cannot be split. [REVIEW]
 R-GIT-08. You MUST open a draft PR when the interface exists and before the branch is half done. [AGENT]
 R-GIT-09. You MUST link an issue whose title starts with the milestone id. [REVIEW]
-R-GIT-10. You MUST include PR fields what, why, how verified, risks, and AI assistance. [REVIEW]
+R-GIT-10. You MUST include PR fields what, why, how verified, and risks. [REVIEW]
 R-GIT-11. The other developer MUST approve before merge, and you MUST NOT approve your own PR. [CI]
 
 `{gaarth|siddhant}/{milestone}-{slug}` is not in the master. `[ASSUMPTION]`
@@ -156,6 +156,9 @@ R-HUM-06. You MUST use the names already used in the crate for the same idea. [R
 R-HUM-07. You MUST leave a diff that contains only the task's lines. [REVIEW]
 R-HUM-08. You MUST NOT reformat or rename an untouched file in a feature PR. [REVIEW]
 R-HUM-09. You MUST write the commit subject and the PR body as plain sentences that name the behaviour. [REVIEW]
+R-HUM-10. You MUST write issues, pull requests, reviews, and comments in the first person. You MUST NOT write "Owner: X. Reviewer: Y.", "X implements", or "Y reviews". Status is a sentence such as "Implemented, waiting for review." [REVIEW]
+R-HUM-11. You MUST NOT open an issue or a pull request for bookkeeping that does not change the product, such as renaming a login or restating who owns a crate. [REVIEW]
+R-HUM-12. You MUST NOT name a model, an agent, or a tool in an issue, a pull request, a review, or a comment. [REVIEW]
 
 ## 10. Testing rules
 
