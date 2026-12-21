@@ -17,3 +17,8 @@ void *resize(void *original, size_t count) {
 void *unbound(size_t count) {
     return malloc(count);
 }
+
+void *after_narrowing_cast(size_t count) {
+    void *converted = (void *)(unsigned short)malloc(count);
+    return converted;
+}

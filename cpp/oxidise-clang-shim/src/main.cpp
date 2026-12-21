@@ -65,7 +65,11 @@ std::string allocation_target(clang::ASTContext& context, const clang::CallExpr&
       }
       return {};
     }
-    if (!parent.get<clang::ParenExpr>() && !parent.get<clang::CastExpr>()) {
+    if (const auto* cast = parent.get<clang::CastExpr>()) {
+      if (!cast->getType()->isPointerType() || !cast->getSubExpr()->getType()->isPointerType()) {
+        return {};
+      }
+    } else if (!parent.get<clang::ParenExpr>()) {
       return {};
     }
     node = parent;
