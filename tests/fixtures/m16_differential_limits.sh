@@ -8,6 +8,7 @@ test "$(cat /sys/fs/cgroup/memory.swap.max)" = 0
 test "$(cat /sys/fs/cgroup/pids.max)" = 32
 test "$(cat /sys/fs/cgroup/cpu.max)" = "100000 100000"
 test "$(ls /sys/class/net)" = lo
+if env | grep -Eiq '^(http|https|all|ftp|no)_proxy=.+'; then exit 83; fi
 if (echo test >/probe) 2>/dev/null; then exit 80; fi
 if (echo test >/write-check) 2>/dev/null; then exit 81; fi
 IFS= read -r test_case

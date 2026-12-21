@@ -69,19 +69,16 @@ pub(super) fn run_probe(
         "--mount",
         &mount,
         "--entrypoint=/probe",
-        image,
     ]);
-    match run_command(create, &[], CONTROL_TIMEOUT, CONTROL_BYTES) {
-        Ok(output) if output.status.success() && output.stderr.is_empty() => {}
-        Ok(output) if output.status.success() => {
-            remove_container(endpoint, &name)?;
-            return Err(ProbeFailure::Setup(output.diagnostics()));
-        }
-        Ok(output) => return Err(ProbeFailure::Setup(output.diagnostics())),
-        Err(err) => {
-            remove_container(endpoint, &name)?;
-            return Err(err);
-        }
+    // Docker supplies proxy settings from client config for environment keys left unset.
+    for scheme in ["http", "https", "no", "ftp", "all"] {
+        create.arg(format!("--env={scheme}_proxy="));
+        create.arg(format!("--env={}_PROXY=", scheme.to_ascii_uppercase()));
+    }
+    create.arg(image);
+    if let Err(err) = run_control(create) {
+        remove_container(endpoint, &name)?;
+        return Err(err);
     }
 
     let mut start = docker(endpoint);
@@ -184,7 +181,7 @@ fn remove_container(endpoint: &str, name: &str) -> Result<(), ProbeFailure> {
 
 fn run_control(command: Command) -> Result<ProcessOutput, ProbeFailure> {
     match run_command(command, &[], CONTROL_TIMEOUT, CONTROL_BYTES)? {
-        output if output.status.success() => Ok(output),
+        output if output.status.success() && output.stderr.is_empty() => Ok(output),
         output => Err(ProbeFailure::Setup(output.diagnostics())),
     }
 }
