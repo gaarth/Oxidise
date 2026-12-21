@@ -1,4 +1,5 @@
 #include "clang/AST/ASTConsumer.h"
+#include "clang/AST/ParentMapContext.h"
 #include "clang/AST/RecursiveASTVisitor.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Frontend/CompilerInstance.h"
@@ -41,6 +42,40 @@ void json_escape(std::ostream& out, llvm::StringRef text) {
   }
 }
 
+std::string allocation_target(clang::ASTContext& context, const clang::CallExpr& call) {
+  clang::DynTypedNode node = clang::DynTypedNode::create(call);
+  for (;;) {
+    auto parents = context.getParents(node);
+    if (parents.size() != 1) {
+      return {};
+    }
+    const auto& parent = parents[0];
+    if (const auto* declaration = parent.get<clang::VarDecl>()) {
+      if (declaration->getType()->isPointerType() && declaration->getInit() == node.get<clang::Expr>()) {
+        return declaration->getNameAsString();
+      }
+      return {};
+    }
+    if (const auto* assignment = parent.get<clang::BinaryOperator>()) {
+      if (assignment->getOpcode() == clang::BO_Assign && assignment->getRHS() == node.get<clang::Expr>()) {
+        const auto* target = llvm::dyn_cast<clang::DeclRefExpr>(assignment->getLHS()->IgnoreParenImpCasts());
+        if (target && target->getType()->isPointerType()) {
+          return target->getNameInfo().getAsString();
+        }
+      }
+      return {};
+    }
+    if (const auto* cast = parent.get<clang::CastExpr>()) {
+      if (!cast->getType()->isPointerType() || !cast->getSubExpr()->getType()->isPointerType()) {
+        return {};
+      }
+    } else if (!parent.get<clang::ParenExpr>()) {
+      return {};
+    }
+    node = parent;
+  }
+}
+
 class IncludeGrab : public clang::PPCallbacks {
 public:
   explicit IncludeGrab(std::vector<std::string>& includes) : includes_(includes) {}
@@ -62,7 +97,8 @@ public:
       : context_(context), compiler_(compiler), out_(out) {}
 
   bool VisitFunctionDecl(clang::FunctionDecl* function) {
-    if (!function->doesThisDeclarationHaveABody() || !function->isThisDeclarationADefinition()) {
+    if (!function->doesThisDeclarationHaveABody() || !function->isThisDeclarationADefinition() ||
+        context_.getSourceManager().isInSystemHeader(function->getLocation())) {
       return true;
     }
     functions_.push_back(function);
@@ -70,7 +106,8 @@ public:
   }
 
   bool VisitRecordDecl(clang::RecordDecl* record) {
-    if (!record->isThisDeclarationADefinition() || !record->isStruct()) {
+    if (!record->isThisDeclarationADefinition() || !record->isStruct() ||
+        context_.getSourceManager().isInSystemHeader(record->getLocation())) {
       return true;
     }
     structs_.push_back(record);
@@ -213,13 +250,17 @@ private:
   void write_calls(clang::FunctionDecl* function) {
     std::vector<std::pair<std::string, std::string>> calls;
     struct CallVisitor : clang::RecursiveASTVisitor<CallVisitor> {
+      clang::ASTContext& context;
       std::vector<std::pair<std::string, std::string>>& calls;
-      explicit CallVisitor(std::vector<std::pair<std::string, std::string>>& calls) : calls(calls) {}
+      CallVisitor(clang::ASTContext& context, std::vector<std::pair<std::string, std::string>>& calls)
+          : context(context), calls(calls) {}
       bool VisitCallExpr(clang::CallExpr* call) {
         if (auto* callee = call->getDirectCallee()) {
           std::string name = callee->getNameAsString();
           std::string target;
-          if (call->getNumArgs() > 0) {
+          if (name == "malloc" || name == "calloc" || name == "realloc") {
+            target = allocation_target(context, *call);
+          } else if (call->getNumArgs() > 0) {
             if (auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(call->getArg(0)->IgnoreParenImpCasts())) {
               target = ref->getNameInfo().getAsString();
             }
@@ -228,7 +269,7 @@ private:
         }
         return true;
       }
-    } visitor(calls);
+    } visitor(context_, calls);
     visitor.TraverseDecl(function);
     for (size_t i = 0; i < calls.size(); ++i) {
       if (i != 0) {

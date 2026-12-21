@@ -4,6 +4,20 @@ use std::time::Duration;
 mod runner;
 pub use runner::ProbeFailure;
 
+/// Runs a tool in a provisioned Linux image with read-only project input.
+///
+/// The tool reads the project at `/project` and writes artifacts at `/stage`.
+pub fn run_workspace(
+    image: &str,
+    project: &Path,
+    stage: &Path,
+    workdir: &str,
+    args: &[String],
+    timeout: Duration,
+) -> Result<std::process::Output, ProbeFailure> {
+    runner::run_workspace(image, project, stage, workdir, args, timeout)
+}
+
 /// One input and a pair of already-built, same-target probes.
 pub struct DifferentialCase<'a> {
     /// Stable identity of the module's behaviour contract.

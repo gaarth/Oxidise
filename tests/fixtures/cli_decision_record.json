@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0.0",
+  "id": "record-1",
+  "kind": "NULLABILITY",
+  "module": "demo",
+  "location": {"c": "demo.c:2", "rust": "demo.rs:4"},
+  "chosen": "retain raw pointer",
+  "alternatives": [],
+  "evidence": [{"id": "ev-1", "type": "analysis", "summary": "nullable input"}],
+  "verification": {"build": "not run"},
+  "rule": null,
+  "tier": "HEURISTIC",
+  "confidence": 0.7,
+  "band": "LOW",
+  "action": "Review the pointer contract.",
+  "supersedes": null
+}

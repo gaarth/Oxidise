@@ -1,0 +1,704 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::time::Duration;
+
+use anyhow::{Context, Result, ensure};
+use oxidise_analysis::{Evidence, analyse_bundle};
+use oxidise_ingest::{BuildSystem, detect_build_system, include_graph, load_manifest};
+use oxidise_ir::{IrBundle, codec};
+use oxidise_l0::{C2RustBackend, TranslateRequest, flag_constructs, mapping};
+use oxidise_plan::ModuleNode;
+use oxidise_report::{
+    Band, BandThresholds, BuildStatus, DecisionRecord, EvidenceRef, Location, ReportInput, Tier,
+    Verification, render,
+};
+use oxidise_store::Store;
+use serde_json::{Value, json};
+
+const PROJECT_MOUNT: &str = "/project";
+const STAGE_MOUNT: &str = "/stage";
+const BUILD_TIMEOUT: Duration = Duration::from_secs(300);
+
+pub(crate) fn capture_cmake(root: &Path, image: &str) -> Result<()> {
+    let root = root.canonicalize()?;
+    let destination = root.join("build");
+    if root.join("compile_commands.json").exists()
+        || destination.join("compile_commands.json").exists()
+    {
+        return Ok(());
+    }
+    ensure!(
+        detect_build_system(&root) == BuildSystem::Cmake,
+        "FR-ING-002: automatic capture requires CMake"
+    );
+    ensure!(
+        !destination.exists(),
+        "FR-ING-002: existing build directory has no database"
+    );
+    let stage = tempfile::Builder::new()
+        .prefix(".oxidise-capture-")
+        .tempdir_in(&root)?;
+    prepare_container_access(stage.path())?;
+    let execution = Execution {
+        project: &root,
+        stage: stage.path(),
+        image: Some(image),
+    };
+    let build = stage.path().join("build");
+    let args = [
+        "-S".into(),
+        PROJECT_MOUNT.into(),
+        "-B".into(),
+        execution.path(&build),
+        "-G".into(),
+        "Ninja".into(),
+        "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON".into(),
+    ];
+    execution.checked("cmake", &args, &root)?;
+    let database = build.join("compile_commands.json");
+    let mut entries: Vec<Value> = serde_json::from_slice(&fs::read(&database)?)
+        .context("FR-ING-001: decoding captured CMake database")?;
+    ensure!(
+        !entries.is_empty(),
+        "FR-ING-002: CMake emitted an empty database"
+    );
+    let root_text = root.to_str().context("project path is not UTF-8")?;
+    let build_text = destination.to_str().context("build path is not UTF-8")?;
+    for entry in &mut entries {
+        replace_paths(entry, PROJECT_MOUNT, root_text);
+        replace_paths(entry, "/stage/build", build_text);
+    }
+    fs::write(database, serde_json::to_vec_pretty(&entries)?)?;
+    fs::rename(build, destination).context("publishing the captured CMake database")?;
+    Ok(())
+}
+
+pub(crate) struct Project {
+    root: PathBuf,
+    entries: Vec<Value>,
+    sources: Vec<PathBuf>,
+}
+
+impl Project {
+    pub(crate) fn load(root: &Path) -> Result<Self> {
+        let root = root.canonicalize().context("opening the C project")?;
+        let manifest = root.join("oxidise.toml");
+        let previous = manifest
+            .is_file()
+            .then(|| -> Result<_> { Ok(load_manifest(&fs::read_to_string(&manifest)?)?) })
+            .transpose()?;
+        let mut db = root.join("compile_commands.json");
+        if let Some(manifest) = &previous {
+            db = root.join(&manifest.build.compile_commands);
+        } else if !db.exists() && detect_build_system(&root) == BuildSystem::Cmake {
+            db = root.join("build/compile_commands.json");
+        }
+        let db = db
+            .canonicalize()
+            .with_context(|| format!("FR-ING-001: opening {}", db.display()))?;
+        ensure!(
+            db.starts_with(&root),
+            "compilation database must be inside the project"
+        );
+        let raw: Vec<Value> = serde_json::from_slice(&fs::read(&db)?)
+            .with_context(|| format!("FR-ING-001: decoding {}", db.display()))?;
+        let mut entries = Vec::new();
+        let mut sources = BTreeSet::new();
+        for mut entry in raw {
+            let directory = entry["directory"]
+                .as_str()
+                .context("missing compile directory")?;
+            let directory = root.join(directory).canonicalize()?;
+            let file = entry["file"].as_str().context("missing compile file")?;
+            let source = directory.join(file).canonicalize()?;
+            ensure!(
+                directory.starts_with(&root) && source.starts_with(&root),
+                "compilation entries must be inside the project: {}",
+                source.display()
+            );
+            let relative = source
+                .strip_prefix(&root)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let selected = previous.as_ref().map_or_else(
+                || !relative.starts_with("vendor/") && !relative.starts_with("third_party/"),
+                |manifest| oxidise_ingest::in_scope(manifest, &relative),
+            );
+            if !selected {
+                continue;
+            }
+            ensure!(
+                source.extension().is_some_and(|ext| ext == "c"),
+                "FR-L0-004: expected C source, found {}",
+                source.display()
+            );
+            ensure!(
+                entry["arguments"].is_array() || entry["command"].is_string(),
+                "missing compile command for {}",
+                source.display()
+            );
+            ensure!(
+                sources.insert(source.clone()),
+                "select one build configuration for {}",
+                source.display()
+            );
+            entry["file"] = json!(source);
+            entry["directory"] = json!(directory);
+            entries.push(entry);
+        }
+        ensure!(
+            !entries.is_empty(),
+            "FR-ING-001: no in-scope C translation units"
+        );
+        Ok(Self {
+            root,
+            entries,
+            sources: sources.into_iter().collect(),
+        })
+    }
+
+    pub(crate) fn plan(&self) -> Result<String> {
+        let graph = include_graph(&self.root, &self.sources)?;
+        let mut modules_by_stem = BTreeMap::<_, Vec<_>>::new();
+        for node in &graph.nodes {
+            if let Some(stem) = Path::new(&node.id).file_stem() {
+                modules_by_stem
+                    .entry(stem)
+                    .or_default()
+                    .push(node.id.as_str());
+            }
+        }
+        let mut nodes = Vec::new();
+        for (source, node) in self.sources.iter().zip(&graph.nodes) {
+            let text = fs::read_to_string(source)?;
+            let unsupported: Vec<_> = flag_constructs(&text)
+                .into_iter()
+                .map(|flag| flag.name)
+                .collect();
+            let depends_on = graph
+                .edges
+                .iter()
+                .filter(|edge| edge.from == node.id)
+                .filter_map(|edge| {
+                    let stem = Path::new(&edge.to).file_stem()?;
+                    let [name] = modules_by_stem.get(stem)?.as_slice() else {
+                        return None;
+                    };
+                    (*name != node.id).then(|| (*name).to_owned())
+                })
+                .collect();
+            nodes.push(ModuleNode {
+                name: node.id.clone(),
+                depends_on,
+                loc: u32::try_from(text.lines().count()).unwrap_or(u32::MAX),
+                unsafe_count: 0,
+                unsupported,
+            });
+        }
+        Ok(oxidise::plan_text(&nodes))
+    }
+}
+
+pub(crate) struct Options<'a> {
+    pub out: &'a Path,
+    pub shim: &'a Path,
+    pub c2rust: &'a Path,
+    pub image: Option<&'a str>,
+    pub trusted: bool,
+    pub binary: Option<&'a str>,
+    pub probe: Option<Probe<'a>>,
+    pub lift: bool,
+    pub dry_run: bool,
+}
+
+pub(crate) struct Probe<'a> {
+    pub c: &'a Path,
+    pub input: &'a [u8],
+    pub image: &'a str,
+    pub binary: &'a str,
+}
+
+struct Execution<'a> {
+    project: &'a Path,
+    stage: &'a Path,
+    image: Option<&'a str>,
+}
+
+impl Execution<'_> {
+    fn path(&self, path: &Path) -> String {
+        if self.image.is_some() {
+            for (host, guest) in [(self.stage, STAGE_MOUNT), (self.project, PROJECT_MOUNT)] {
+                if let Ok(relative) = path.strip_prefix(host) {
+                    return Path::new(guest)
+                        .join(relative)
+                        .to_string_lossy()
+                        .into_owned();
+                }
+            }
+        }
+        path.to_string_lossy().into_owned()
+    }
+
+    fn run(&self, program: &str, args: &[String], directory: &Path) -> io::Result<Output> {
+        if let Some(image) = self.image {
+            let command: Vec<_> = std::iter::once(program.to_owned())
+                .chain(args.iter().cloned())
+                .collect();
+            oxidise_verify::differential::run_workspace(
+                image,
+                self.project,
+                self.stage,
+                &self.path(directory),
+                &command,
+                BUILD_TIMEOUT,
+            )
+            .map_err(io::Error::other)
+        } else {
+            Command::new(program)
+                .args(args)
+                .current_dir(directory)
+                .env("CARGO_NET_OFFLINE", "true")
+                .env("CARGO_TARGET_DIR", self.stage.join("cargo-target"))
+                .output()
+        }
+    }
+
+    fn checked(&self, program: &str, args: &[String], directory: &Path) -> Result<Vec<u8>> {
+        let output = self.run(program, args, directory)?;
+        ensure!(
+            output.status.success(),
+            "{program} failed ({}): {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(output.stdout)
+    }
+}
+
+pub(crate) fn migrate(project: &Project, options: Options<'_>) -> Result<String> {
+    let plan = project.plan()?;
+    if options.dry_run {
+        return Ok(plan);
+    }
+    ensure!(
+        options.image.is_some() != options.trusted,
+        "FR-SEC-009: select a provisioned --image, or --trusted for a trusted local project"
+    );
+    if let Some(binary) = options.binary {
+        ensure!(
+            !binary.starts_with('-')
+                && Path::new(binary).file_name().and_then(|name| name.to_str()) == Some(binary),
+            "binary must be a translation unit name"
+        );
+    }
+    ensure!(
+        options.image.is_none() || cfg!(target_os = "linux"),
+        "project sandboxing uses Linux project paths; run Oxidise inside Linux or WSL"
+    );
+    let out = std::path::absolute(options.out)?;
+    ensure!(
+        fs::symlink_metadata(&out).is_err_and(|err| err.kind() == io::ErrorKind::NotFound),
+        "output already exists or is inaccessible: {}",
+        out.display()
+    );
+    let parent = out
+        .parent()
+        .context("output requires a parent directory")?
+        .canonicalize()?;
+    let out = parent.join(out.file_name().context("output requires a name")?);
+    let temporary = tempfile::Builder::new()
+        .prefix(".oxidise-")
+        .tempdir_in(parent)?;
+    let stage = temporary.path();
+    let artifact = stage.join("output");
+    fs::create_dir(&artifact)?;
+    if options.image.is_some() {
+        prepare_container_access(stage)?;
+        prepare_container_access(&artifact)?;
+    }
+    let execution = Execution {
+        project: &project.root,
+        stage,
+        image: options.image,
+    };
+    let db = stage.join("compile_commands.json");
+    let mut entries = project.entries.clone();
+    if options.image.is_some() {
+        let root = project.root.to_str().context("project path is not UTF-8")?;
+        for entry in &mut entries {
+            replace_paths(entry, root, PROJECT_MOUNT);
+        }
+    }
+    fs::write(&db, serde_json::to_vec(&entries)?)?;
+    let bundle = scan(project, &execution, options.shim)?;
+    let analysis = analyse_bundle(&bundle)?;
+    let rust = artifact.join("rust");
+    let backend = C2RustBackend {
+        program: options.c2rust.to_path_buf(),
+    };
+    let request = TranslateRequest {
+        compile_commands: db,
+        project_root: project.root.clone(),
+        sources: project.sources.clone(),
+        out_dir: rust.clone(),
+    };
+    let translation = backend.translate_with(&request, |command| {
+        let args = [
+            "transpile".into(),
+            execution.path(&request.compile_commands),
+            "--emit-build-files".into(),
+            "--output-dir".into(),
+            execution.path(&rust),
+        ];
+        let mut args = args.to_vec();
+        if let Some(binary) = options.binary {
+            args.extend(["--binary".into(), binary.into()]);
+        }
+        execution.run(
+            &command.get_program().to_string_lossy(),
+            &args,
+            &project.root,
+        )
+    })?;
+    let flags: Vec<_> = translation
+        .flagged
+        .iter()
+        .map(|flag| json!({ "construct": flag.name, "requirement": flag.requirement }))
+        .collect();
+    fs::write(
+        artifact.join("translation.json"),
+        serde_json::to_vec_pretty(&json!({
+            "engine_commit": oxidise_l0::C2RUST_COMMIT,
+            "flagged": flags,
+            "translation_units": bundle.units.len(),
+        }))?,
+    )?;
+    let verify = || {
+        cargo_gate(&execution, &rust)?;
+        if let Some(probe) = &options.probe {
+            paired_gate(stage, probe)?;
+        }
+        Ok(())
+    };
+    verify()?;
+    let lifts = options
+        .lift
+        .then(|| apply_lifts(&rust, verify))
+        .transpose()?;
+    save_evidence(
+        project,
+        &artifact,
+        &rust,
+        &bundle,
+        &analysis.evidence,
+        &plan,
+        GateNotes {
+            lifts: lifts.as_deref(),
+            paired: options.probe.is_some(),
+        },
+    )?;
+    fs::rename(&artifact, &out).with_context(|| format!("publishing {}", out.display()))?;
+    Ok(format!(
+        "{}\nRust crate {}\nReport {}\n",
+        plan.trim_end(),
+        out.join("rust/Cargo.toml").display(),
+        out.join("report.md").display()
+    ))
+}
+
+fn paired_gate(stage: &Path, probe: &Probe<'_>) -> Result<()> {
+    use oxidise_verify::differential::{DifferentialCase, DifferentialOutcome, run};
+    let rust = stage.join("cargo-target/debug").join(probe.binary);
+    let comparison = run(DifferentialCase {
+        contract_id: "migration standard output",
+        id: "requested input",
+        image_id: probe.image,
+        c_executable: probe.c,
+        rust_executable: &rust,
+        input: probe.input,
+        timeout: Duration::from_secs(15),
+    });
+    ensure!(
+        comparison.outcome == DifferentialOutcome::Agreement,
+        "FR-VER-003: generated binary did not agree with the original probe: {:?}",
+        comparison.outcome
+    );
+    Ok(())
+}
+
+fn cargo_gate(execution: &Execution<'_>, rust: &Path) -> Result<()> {
+    execution.checked("cargo", &["fmt".into(), "--all".into()], rust)?;
+    execution.checked(
+        "cargo",
+        &["fmt".into(), "--all".into(), "--check".into()],
+        rust,
+    )?;
+    for subcommand in ["check", "build", "test"] {
+        execution.checked("cargo", &[subcommand.into(), "--offline".into()], rust)?;
+    }
+    Ok(())
+}
+
+fn apply_lifts(rust: &Path, gate: impl FnOnce() -> Result<()>) -> Result<String> {
+    let mut edits = Vec::new();
+    let mut pending = vec![rust.join("src")];
+    while let Some(directory) = pending.pop() {
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let path = entry.path();
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
+                let original = fs::read_to_string(&path)?;
+                let nullable = oxidise_ladder::source::lift_nullable_reads(&original)
+                    .with_context(|| format!("parsing generated source {}", path.display()))?;
+                let rewritten = match nullable {
+                    Some(rewritten) => Some(rewritten),
+                    None => oxidise_ladder::source::isolate_implicit_unsafe(&original)?,
+                };
+                if let Some(rewritten) = rewritten {
+                    edits.push((path, original, rewritten));
+                }
+            }
+        }
+    }
+    if edits.is_empty() {
+        return Ok("No source lifts matched the generated Rust.".into());
+    }
+    for (path, _, rewritten) in &edits {
+        fs::write(path, rewritten)?;
+    }
+    if let Err(error) = gate() {
+        for (path, original, _) in &edits {
+            fs::write(path, original)
+                .with_context(|| format!("FR-L1-100: restoring {}", path.display()))?;
+        }
+        return Ok(format!(
+            "FR-L1-100: rolled back source lifts after {error:#}"
+        ));
+    }
+    Ok(format!(
+        "Kept explicit unsafe isolation or nullable scalar lifts in {} Rust files after Cargo check, build, and test.",
+        edits.len()
+    ))
+}
+
+fn replace_paths(value: &mut Value, from: &str, to: &str) {
+    match value {
+        Value::String(text) if text == from => *text = to.into(),
+        Value::String(text) => *text = text.replace(&format!("{from}/"), &format!("{to}/")),
+        Value::Array(values) => values
+            .iter_mut()
+            .for_each(|value| replace_paths(value, from, to)),
+        Value::Object(values) => values
+            .values_mut()
+            .for_each(|value| replace_paths(value, from, to)),
+        _ => {}
+    }
+}
+
+#[cfg(unix)]
+fn prepare_container_access(path: &Path) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    if path.metadata()?.uid() == 0 || path.metadata()?.gid() == 0 {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o777))?;
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn prepare_container_access(_path: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+fn scan(project: &Project, execution: &Execution<'_>, shim: &Path) -> Result<IrBundle> {
+    let resource = execution.checked("clang", &["-print-resource-dir".into()], &project.root)?;
+    let resource = std::str::from_utf8(&resource)?.trim();
+    ensure!(
+        !resource.is_empty(),
+        "FR-FE-001: Clang has no resource directory"
+    );
+    let shim = if execution.image.is_some() && shim.is_file() {
+        let copied = execution.stage.join("oxidise-clang-shim");
+        fs::copy(shim, &copied)?;
+        execution.path(&copied)
+    } else {
+        shim.to_string_lossy().into_owned()
+    };
+    let mut units = Vec::new();
+    for source in &project.sources {
+        let args = [
+            execution.path(source),
+            "-p".into(),
+            execution.path(execution.stage),
+            format!("--extra-arg=-resource-dir={resource}"),
+        ];
+        let bytes = execution.checked(&shim, &args, &project.root)?;
+        let mut parsed = oxidise_frontend::parse_protocol(&bytes)?;
+        for unit in &mut parsed.units {
+            if execution.image.is_some() {
+                unit.path = restore_path(&unit.path, &project.root);
+                for function in &mut unit.functions {
+                    function.location.file = restore_path(&function.location.file, &project.root);
+                    for frame in &mut function.macro_chain {
+                        frame.location.file = restore_path(&frame.location.file, &project.root);
+                    }
+                }
+                for item in &mut unit.structs {
+                    item.location.file = restore_path(&item.location.file, &project.root);
+                }
+            }
+            unit.functions
+                .retain(|function| Path::new(&function.location.file).starts_with(&project.root));
+            unit.structs
+                .retain(|item| Path::new(&item.location.file).starts_with(&project.root));
+        }
+        units.extend(oxidise_frontend::to_bundle(&parsed)?.units);
+    }
+    ensure!(
+        !units.is_empty(),
+        "FR-FE-001: Clang did not return a translation unit"
+    );
+    Ok(IrBundle::new(units))
+}
+
+fn restore_path(path: &str, root: &Path) -> String {
+    path.strip_prefix("/project/").map_or_else(
+        || path.to_owned(),
+        |relative| root.join(relative).display().to_string(),
+    )
+}
+
+struct GateNotes<'a> {
+    lifts: Option<&'a str>,
+    paired: bool,
+}
+
+fn save_evidence(
+    project: &Project,
+    artifact: &Path,
+    rust: &Path,
+    bundle: &IrBundle,
+    facts: &[Evidence],
+    plan: &str,
+    gates: GateNotes<'_>,
+) -> Result<()> {
+    fs::write(artifact.join("plan.txt"), plan)?;
+    fs::write(artifact.join("ir.json"), codec::to_json(bundle)?)?;
+    let store = Store::open(&artifact.join("oxidise.sqlite"), &artifact.join("blobs"))?;
+    let bundle_hash = store.put_bundle(bundle)?;
+    let by_function = facts.iter().fold(
+        BTreeMap::<&str, Vec<&Evidence>>::new(),
+        |mut index, fact| {
+            index.entry(&fact.function_id).or_default().push(fact);
+            index
+        },
+    );
+    let mut records = Vec::new();
+    for function in bundle.units.iter().flat_map(|unit| &unit.functions) {
+        let source = Path::new(&function.location.file);
+        let rust_location = mapping::declaration(rust, source, &function.name).map_or_else(
+            || "unmapped".to_owned(),
+            |(file, line)| format!("rust/{}:{line}", file.display()),
+        );
+        let evidence = by_function
+            .get(function.id.as_str())
+            .into_iter()
+            .flatten()
+            .map(|fact| EvidenceRef {
+                id: fact.id.clone(),
+                kind: match fact.tier {
+                    oxidise_analysis::EvidenceTier::Heuristic => "heuristic",
+                    oxidise_analysis::EvidenceTier::NeedsHuman => "needs_human",
+                }
+                .into(),
+                summary: fact.summary.clone(),
+            })
+            .collect();
+        records.push(
+            DecisionRecord {
+                schema_version: String::new(),
+                id: oxidise_ir::id::stable_id(
+                    "migration",
+                    &function.name,
+                    &function.location.file,
+                    function.location.line,
+                    function.location.column,
+                ),
+                kind: "migration".into(),
+                module: function.name.clone(),
+                location: Location {
+                    c: format!(
+                        "{}:{}",
+                        source
+                            .strip_prefix(&project.root)
+                            .unwrap_or(source)
+                            .display(),
+                        function.location.line
+                    ),
+                    rust: rust_location,
+                },
+                chosen: "Retain the L0 translation for review".into(),
+                alternatives: Vec::new(),
+                evidence,
+                verification: Verification {
+                    build: BuildStatus::Pass,
+                },
+                rule: None,
+                tier: Tier::NeedsHuman,
+                confidence: 0.0,
+                band: Band::Low,
+                action: "review".into(),
+                supersedes: None,
+            }
+            .seal(BandThresholds::default())?,
+        );
+    }
+    for record in &records {
+        store.append_record(&record.id, &serde_json::to_string(record)?)?;
+    }
+    let mut notes = vec![
+        "Sanitizer and ABI layout gates were not run by migrate.".into(),
+        format!("Stored IR bundle: {bundle_hash}"),
+    ];
+    if gates.paired {
+        notes.push("The paired C and emitted Rust probes agreed on the supplied input.".into());
+    } else {
+        notes.push("No paired differential case was supplied.".into());
+    }
+    notes.extend(gates.lifts.map(str::to_owned));
+    let report = render(&ReportInput {
+        module: project.root.display().to_string(),
+        records,
+        not_verified: notes,
+    })?;
+    fs::write(artifact.join("report.json"), report.json)?;
+    fs::write(artifact.join("report.md"), report.markdown)?;
+    fs::write(artifact.join("report.html"), report.html)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_gate_restores_original_rust_source() {
+        let output = tempfile::tempdir().unwrap();
+        fs::create_dir(output.path().join("src")).unwrap();
+        let module = output.path().join("src/lib.rs");
+        let original = "unsafe fn read(p: *const i32) -> i32 { *p }";
+        fs::write(&module, original).unwrap();
+        let status = apply_lifts(output.path(), || {
+            assert_ne!(fs::read_to_string(&module).unwrap(), original);
+            Err(anyhow::anyhow!("test rejected the candidate"))
+        })
+        .unwrap();
+        assert!(status.contains("rolled back"));
+        assert_eq!(fs::read_to_string(module).unwrap(), original);
+    }
+}

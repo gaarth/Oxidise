@@ -8,5 +8,7 @@ publish.workspace = true
 description = "L1 rewrite rules and C ABI shims"
 
 [dependencies]
+proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
+syn = { version = "=3.0.10", features = ["full"] }
 oxidise-ir = { path = "../oxidise-ir", version = "0.1.0" }
 thiserror = { workspace = true }

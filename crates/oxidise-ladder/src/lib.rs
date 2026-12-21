@@ -2,6 +2,8 @@
 
 #![deny(missing_docs)]
 
+pub mod source;
+
 use std::fs;
 use std::path::Path;
 

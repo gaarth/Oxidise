@@ -4,9 +4,11 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use thiserror::Error;
+
+pub mod mapping;
 
 /// C2Rust commit the v1 backend spawns. The checkout is not vendored.
 pub const C2RUST_COMMIT: &str = "e9ccd715597f7d63e8635629f4450e040a230118";
@@ -33,6 +35,18 @@ pub enum L0Error {
     EngineStatus {
         /// Status code, or -1 when there was none.
         code: i32,
+    },
+    /// The process returned without producing a Rust crate.
+    #[error("FR-L0-005 (issue #41): C2Rust did not emit a Rust crate in {path}")]
+    MissingOutput {
+        /// Requested crate directory.
+        path: String,
+    },
+    /// Previous Rust output would make a new translation ambiguous.
+    #[error("FR-L0-005: output already contains Rust artifacts at {path}")]
+    OutputExists {
+        /// Requested crate directory.
+        path: String,
     },
     /// `cargo check` failed or could not start.
     #[error("FR-L0-005: cargo check failed: {detail}")]
@@ -110,6 +124,19 @@ fn transpile_command(program: &Path, request: &TranslateRequest) -> Command {
 
 impl L0Engine for C2RustBackend {
     fn translate(&self, request: &TranslateRequest) -> Result<EngineOutput, L0Error> {
+        self.translate_with(request, |mut command| command.output())
+    }
+}
+
+impl C2RustBackend {
+    /// Translates through a caller-provided process supervisor.
+    ///
+    /// Written artifacts must appear at the requested host output directory.
+    pub fn translate_with(
+        &self,
+        request: &TranslateRequest,
+        run: impl FnOnce(Command) -> std::io::Result<Output>,
+    ) -> Result<EngineOutput, L0Error> {
         if let Some(path) = request.sources.iter().find(|path| is_cpp(path)) {
             return Err(L0Error::CppRejected {
                 path: path.display().to_string(),
@@ -120,9 +147,15 @@ impl L0Engine for C2RustBackend {
             let text = fs::read_to_string(source).unwrap_or_default();
             flagged.extend(flag_constructs(&text));
         }
-        let output = transpile_command(&self.program, request)
-            .output()
-            .map_err(|err| L0Error::Spawn {
+        if request.out_dir.join("Cargo.toml").exists()
+            || mapping::has_rust_files(&request.out_dir.join("src"))
+        {
+            return Err(L0Error::OutputExists {
+                path: request.out_dir.display().to_string(),
+            });
+        }
+        let output =
+            run(transpile_command(&self.program, request)).map_err(|err| L0Error::Spawn {
                 detail: err.to_string(),
             })?;
         if !output.status.success() {
@@ -130,17 +163,17 @@ impl L0Engine for C2RustBackend {
                 code: output.status.code().unwrap_or(-1),
             });
         }
-        let mut items = Vec::new();
-        if request.out_dir.is_dir() {
-            for source in &request.sources {
-                let name = source
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .unwrap_or("item");
-                items.push(map_location(name, "1:1", source, &request.project_root));
-            }
+        if !request.out_dir.join("Cargo.toml").is_file()
+            || !mapping::has_rust_files(&request.out_dir.join("src"))
+        {
+            return Err(L0Error::MissingOutput {
+                path: request.out_dir.display().to_string(),
+            });
         }
-        Ok(EngineOutput { items, flagged })
+        Ok(EngineOutput {
+            items: Vec::new(),
+            flagged,
+        })
     }
 }
 
@@ -320,6 +353,25 @@ mod tests {
         .translate(&request(&root, &source))
         .unwrap_err();
         assert!(err.to_string().contains(C2RUST_COMMIT));
+    }
+
+    #[test]
+    fn zero_exit_without_an_emitted_crate_is_an_error() {
+        let root = std::env::temp_dir().join("oxidise-no-emitted-crate");
+        let request = request(&root, &root.join("demo.c"));
+        let backend = C2RustBackend {
+            program: "unused".into(),
+        };
+        let error = backend
+            .translate_with(&request, |_| {
+                if cfg!(windows) {
+                    Command::new("cmd").args(["/C", "exit", "0"]).output()
+                } else {
+                    Command::new("sh").args(["-c", "exit 0"]).output()
+                }
+            })
+            .unwrap_err();
+        assert!(matches!(error, L0Error::MissingOutput { .. }));
     }
 
     #[test]

@@ -188,6 +188,8 @@ pub struct Capture {
 }
 
 const EXCEPTION_DATE: &str = "2026-12-14";
+const PROJECT_DATABASE: &str = "compile_commands.json";
+const CMAKE_BUILD_DATABASE: &str = "build/compile_commands.json";
 
 /// Reads `oxidise.toml` and checks the required fields.
 pub fn load_manifest(text: &str) -> Result<Manifest, IngestError> {
@@ -277,7 +279,7 @@ pub fn detect_build_system(root: &Path) -> BuildSystem {
 /// Builds a manifest for `root`. Compile commands are parsed or recorded in `invalid`.
 pub fn init_project(root: &Path, container: bool) -> Result<Manifest, IngestError> {
     let system = detect_build_system(root);
-    let capture = capture_commands(root, system)?;
+    let (capture, database) = capture_project_commands(root, system)?;
     let test_command = discover_test_command(root, system);
     let toolchain = toolchain_from(&capture.commands);
     let mut invalid = capture.invalid;
@@ -301,7 +303,7 @@ pub fn init_project(root: &Path, container: bool) -> Result<Manifest, IngestErro
         },
         build: BuildSection {
             system,
-            compile_commands: "compile_commands.json".to_string(),
+            compile_commands: database.to_string(),
             test_command,
             container,
         },
@@ -313,16 +315,32 @@ pub fn init_project(root: &Path, container: bool) -> Result<Manifest, IngestErro
     })
 }
 
-/// Parses an existing database or records why generation did not run.
+/// Parses the project database or an existing CMake build export.
+///
+/// When neither is available, it records why capture did not run.
 pub fn capture_commands(root: &Path, system: BuildSystem) -> Result<Capture, IngestError> {
-    let database = root.join("compile_commands.json");
-    if database.is_file() {
-        let text = fs::read_to_string(&database).map_err(|err| IngestError::Io {
-            detail: err.to_string(),
-        })?;
-        return Ok(parse_compile_commands(&text));
+    capture_project_commands(root, system).map(|(capture, _)| capture)
+}
+
+fn capture_project_commands(
+    root: &Path,
+    system: BuildSystem,
+) -> Result<(Capture, &'static str), IngestError> {
+    let candidates: &[&str] = if system == BuildSystem::Cmake {
+        &[PROJECT_DATABASE, CMAKE_BUILD_DATABASE]
+    } else {
+        &[PROJECT_DATABASE]
+    };
+    for &relative in candidates {
+        let database = root.join(relative);
+        if database.is_file() {
+            let text = fs::read_to_string(&database).map_err(|err| IngestError::Io {
+                detail: format!("reading {}: {err}", database.display()),
+            })?;
+            return Ok((parse_compile_commands(&text), relative));
+        }
     }
-    match system {
+    let capture = match system {
         BuildSystem::Cmake => missing_tool("cmake", false),
         BuildSystem::Make => missing_tool("make", false),
         BuildSystem::Meson => missing_tool("meson", true),
@@ -335,7 +353,8 @@ pub fn capture_commands(root: &Path, system: BuildSystem) -> Result<Capture, Ing
             ],
             dated_exception: None,
         }),
-    }
+    }?;
+    Ok((capture, PROJECT_DATABASE))
 }
 
 fn missing_tool(tool: &str, dated: bool) -> Result<Capture, IngestError> {
@@ -702,6 +721,38 @@ mod tests {
         let loaded = load_manifest(&text).unwrap();
         assert_eq!(loaded.project.name, first.project.name);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cmake_build_database_is_captured_at_its_original_path() {
+        let dir = scratch("cmake-export");
+        fs::write(dir.join("CMakeLists.txt"), "project(sample C)\n").unwrap();
+        fs::create_dir(dir.join("build")).unwrap();
+        fs::write(
+            dir.join(CMAKE_BUILD_DATABASE),
+            r#"[{"directory":"/tmp/project/build","file":"sample.c","arguments":["clang","-c","sample.c"]}]"#,
+        )
+        .unwrap();
+
+        let manifest = init_project(&dir, false).unwrap();
+        assert_eq!(manifest.build.compile_commands, CMAKE_BUILD_DATABASE);
+        assert_eq!(manifest.toolchain.compiler, "clang");
+        assert_eq!(
+            capture_commands(&dir, BuildSystem::Cmake).unwrap().commands[0].file,
+            Path::new("sample.c")
+        );
+        assert!(!dir.join(PROJECT_DATABASE).exists());
+
+        fs::write(dir.join(PROJECT_DATABASE), "malformed database").unwrap();
+        let manifest = init_project(&dir, false).unwrap();
+        assert_eq!(manifest.build.compile_commands, PROJECT_DATABASE);
+        assert!(
+            manifest
+                .invalid
+                .iter()
+                .any(|problem| problem.contains("FR-ING-001"))
+        );
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

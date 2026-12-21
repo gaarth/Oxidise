@@ -430,13 +430,18 @@ dependencies = [
  "anyhow",
  "clap",
  "oxidise-analysis",
+ "oxidise-frontend",
  "oxidise-ingest",
  "oxidise-ir",
  "oxidise-l0",
  "oxidise-ladder",
  "oxidise-plan",
+ "oxidise-report",
  "oxidise-store",
+ "oxidise-verify",
+ "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]
@@ -493,6 +498,8 @@ name = "oxidise-ladder"
 version = "0.1.0"
 dependencies = [
  "oxidise-ir",
+ "proc-macro2",
+ "syn",
  "thiserror",
 ]
 

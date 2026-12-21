@@ -2,8 +2,12 @@
 
 ## [Unreleased]
 
+- Stage real C project migrations, compile and test emitted Rust, and save evidence and review reports before publishing the crate.
+- Sandbox CMake build capture and paired probes, and compare measured ABI layouts from the CLI.
+- Record the pointer that receives a Clang allocation call.
 - Analyze an IR bundle from the CLI and optionally store it in SQLite.
 - Fix the Clang shim build with the pinned LLVM 23.1.7 distribution.
+- Render a saved Decision Record without writing to its store.
 - Keep unresolved free operands separate and restart repeated-free tracking at named allocations.
 - Add cargo gates, differential comparison, layout checks, and a sanitizer runner.
 - Render Decision Records as JSON, Markdown, and HTML, and reject a confidence above the tier cap.

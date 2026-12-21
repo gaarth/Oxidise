@@ -115,19 +115,7 @@ pub fn bench() -> Result<BenchReport> {
     lines.push("test rate: not measured".to_string());
     lines.push("unsafe density: not measured".to_string());
     lines.push("layout mismatches: not measured".to_string());
-    let baseline = C2RustBackend {
-        program: PathBuf::from("c2rust"),
-    };
-    let probe = baseline.translate(&oxidise_l0::TranslateRequest {
-        compile_commands: PathBuf::from("compile_commands.json"),
-        project_root: PathBuf::from("."),
-        sources: vec![PathBuf::from("missing.c")],
-        out_dir: PathBuf::from("out"),
-    });
-    match probe {
-        Ok(_) => lines.push(format!("baseline c2rust {C2RUST_COMMIT}: recorded")),
-        Err(err) => lines.push(format!("baseline c2rust {C2RUST_COMMIT}: {err}")),
-    }
+    lines.push(format!("baseline c2rust {C2RUST_COMMIT}: not measured"));
     Ok(BenchReport {
         text: lines.join("\n"),
     })
