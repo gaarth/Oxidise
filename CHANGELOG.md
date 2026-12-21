@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Add alloc/free, nullability, and buffer-length evidence on IR fixtures.
 - Add the SQLite IR store and append-only Decision Record rows.
 - Add the CI skeleton: fmt, clippy, tests on 1.89 and 1.100.1, deny, audit, and a C2Rust licence-only job.
 - Publish Decision Record schema 1.0.0 with a nullable rule, a build-status enum, tier caps, and default confidence bands.

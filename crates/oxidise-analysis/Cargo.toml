@@ -1,0 +1,12 @@
+[package]
+name = "oxidise-analysis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+description = "Worklist analyses and evidence objects over Oxidise IR"
+
+[dependencies]
+oxidise-ir = { path = "../oxidise-ir", version = "0.1.0" }
+thiserror = { workspace = true }
