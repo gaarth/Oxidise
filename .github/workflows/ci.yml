@@ -1,0 +1,137 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  C2RUST_COMMIT: e9ccd715597f7d63e8635629f4450e040a230118
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt
+      - run: cargo fmt --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ["1.89", "1.100.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+      - run: cargo test --workspace --locked
+
+  locked:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: cargo metadata --locked --format-version 1 > /dev/null
+
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: cargo install cargo-deny --version 0.22.3 --locked
+      - run: cargo deny check
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  lychee:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: cargo install lychee --version 0.24.2 --locked
+      - run: lychee --offline --no-progress --include-fragments './**/*.md'
+
+  typos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: cargo install typos-cli --version 1.53.0 --locked
+      - run: typos
+
+  c2rust-licence:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - run: cargo install cargo-deny --version 0.22.3 --locked
+      - run: cargo install cargo-about --version 0.9.3 --locked --features cli
+      - name: Check out the pinned C2Rust commit
+        run: |
+          git clone https://github.com/immunant/c2rust.git c2rust-pin
+          git -C c2rust-pin checkout "$C2RUST_COMMIT"
+          test "$(git -C c2rust-pin rev-parse HEAD)" = "$C2RUST_COMMIT"
+      - name: Licence report on that checkout
+        env:
+          RUSTUP_TOOLCHAIN: 1.100.1
+        run: |
+          cargo deny --manifest-path c2rust-pin/Cargo.toml --config ci/c2rust-deny.toml check licenses
+          cargo about generate --manifest-path c2rust-pin/Cargo.toml -c ci/about.toml -o c2rust-licence.html ci/about.hbs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: c2rust-licence
+          path: c2rust-licence.html
+
+  egress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Build the workspace before the network is dropped
+        run: cargo test --workspace --no-run
+      - name: Fixture tests with no network namespace
+        run: |
+          runner_path="$PATH"
+          runner_home="$HOME"
+          runner_user="$USER"
+          runner_cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          runner_rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+          sudo unshare --net --fork bash -c "
+            ip link set lo up || true
+            runuser -u '$runner_user' -- env \
+              PATH='$runner_path' \
+              HOME='$runner_home' \
+              CARGO_HOME='$runner_cargo_home' \
+              RUSTUP_HOME='$runner_rustup_home' \
+              cargo test --workspace --offline
+          "

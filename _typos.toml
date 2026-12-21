@@ -1,0 +1,5 @@
+[default.extend-words]
+ratatui = "ratatui"
+oxidise = "oxidise"
+c2rust = "c2rust"
+rusqlite = "rusqlite"

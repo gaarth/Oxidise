@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Publish Decision Record schema 1.0.0 with a nullable rule, a build-status enum, tier caps, and default confidence bands.
+- Add the CI skeleton: fmt, clippy, tests on 1.89 and 1.100.1, deny, audit, and a C2Rust licence-only job.
 - Pin Rust 1.100.1, the workspace, and the LLVM 23.1.7 devcontainer.
 - Add the clang shim protocol client and `cargo xtask build-shim`.
 - Record the C2Rust `e9ccd715` licence and an unmeasured SP-09 result.
