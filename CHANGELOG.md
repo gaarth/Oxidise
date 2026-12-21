@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Show review actions, evidence, locations, and build outcomes in human reports.
 - Render a stored Decision Record from `oxidise report --record`.
 - Record the pointer that receives a Clang allocation call.
 - Analyze an IR bundle from the CLI and optionally store it in SQLite.
