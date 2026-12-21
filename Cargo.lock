@@ -429,11 +429,15 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "oxidise-analysis",
  "oxidise-ingest",
  "oxidise-ir",
  "oxidise-l0",
  "oxidise-ladder",
  "oxidise-plan",
+ "oxidise-report",
+ "oxidise-store",
+ "oxidise-verify",
  "tracing",
  "tracing-subscriber",
 ]
