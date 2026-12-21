@@ -10,6 +10,7 @@ use oxidise_plan::ModuleNode;
 use oxidise::{bench, init, migrate, plan_text};
 
 mod analyze;
+mod report;
 
 #[derive(Debug, Parser)]
 #[command(name = "oxidise")]
@@ -65,6 +66,21 @@ enum Commands {
         /// Destination for the lift summary.
         #[arg(long, default_value = "oxidise-migrate.txt")]
         out: PathBuf,
+    },
+    /// Render the latest stored Decision Record for one id.
+    Report {
+        /// Decision Record id.
+        #[arg(long)]
+        record: String,
+        /// Store directory holding `oxidise.sqlite`.
+        #[arg(long, default_value = ".")]
+        store: PathBuf,
+        /// Output form. `--json` selects json.
+        #[arg(long, value_enum, default_value = "md")]
+        format: report::Format,
+        /// Print the report. The command never writes files.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Print the corpus licence gap and unmeasured scorecard columns.
     Bench,
@@ -143,6 +159,19 @@ fn run(cli: Cli) -> Result<()> {
             if !cli.quiet {
                 print!("{text}");
             }
+        }
+        Commands::Report {
+            record,
+            store,
+            format,
+            dry_run: _,
+        } => {
+            let format = if cli.json {
+                report::Format::Json
+            } else {
+                format
+            };
+            println!("{}", report::run(&record, &store, format)?);
         }
         Commands::Bench => {
             println!("{}", bench()?.text);
