@@ -7,6 +7,9 @@ use std::process::Command;
 
 use thiserror::Error;
 
+/// Sandboxed comparison of executable C and Rust probes.
+pub mod differential;
+
 /// Verification failure that is not a layer result, such as a missing tool.
 #[derive(Debug, Error)]
 pub enum VerifyError {
