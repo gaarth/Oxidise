@@ -1,0 +1,16 @@
+# name followed by kind:target:label events in source order
+# Labels apply to straight-line fixtures without aliases or pointer escapes.
+# paired denotes the existing IR fact that a free of the named target is present.
+leak alloc:p:leak
+paired paired:p:- free:p:-
+repeat paired:p:- free:p:- free:p:repeat
+reuse paired:p:- free:p:- paired:p:- free:p:-
+reuse_then_repeat paired:p:- free:p:- paired:p:- free:p:- free:p:repeat
+interleaved paired:p:- paired:q:- free:p:- free:q:-
+repeat_after_other_target paired:p:- free:p:- paired:q:- free:q:- free:p:repeat
+leak_alongside_pair alloc:p:leak paired:q:- free:q:-
+parameter_free free:p:-
+parameter_repeat free:p:- free:p:repeat
+unresolved_frees free::unknown free::unknown
+unresolved_alloc alloc::unknown free:p:-
+unresolved_between_repeats free:p:- free::unknown free:p:repeat
