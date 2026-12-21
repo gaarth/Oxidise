@@ -1,8 +1,8 @@
 cpp/ @gaarth
 crates/oxidise-l0/ @gaarth
 crates/oxidise-ladder/ @gaarth
-crates/oxidise-analysis/ @siddhant
-crates/oxidise-verify/ @siddhant
-docs/ @gaarth @siddhant
-.github/ @gaarth @siddhant
-.devcontainer/ @gaarth @siddhant
+crates/oxidise-analysis/ @siddhantvaidya707070
+crates/oxidise-verify/ @siddhantvaidya707070
+docs/ @gaarth @siddhantvaidya707070
+.github/ @gaarth @siddhantvaidya707070
+.devcontainer/ @gaarth @siddhantvaidya707070
