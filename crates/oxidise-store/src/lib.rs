@@ -3,10 +3,11 @@
 #![deny(missing_docs)]
 
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use oxidise_ir::{IrBundle, TranslationUnit, codec};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use thiserror::Error;
 
 /// Store failure. A missing row is an error, not an empty success.
@@ -155,19 +156,49 @@ impl Store {
 
     /// Returns every stored JSON body for `id`, oldest first.
     pub fn record_history(&self, id: &str) -> Result<Vec<String>, StoreError> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT json FROM records WHERE id = ?1 ORDER BY seq ASC")?;
-        let rows = stmt.query_map([id], |row| row.get(0))?;
-        let mut history = Vec::new();
-        for row in rows {
-            history.push(row?);
-        }
-        if history.is_empty() {
-            return Err(StoreError::Missing { id: id.to_string() });
-        }
-        Ok(history)
+        query_record_history(&self.conn, id)
     }
+}
+
+/// Reads the stored JSON for `id`, oldest first, without initializing or writing the store.
+///
+/// Only existing rollback-journal SQLite databases are supported. Do not change a live
+/// store's journal mode outside Oxidise while commands are running.
+pub fn read_record_history(db_path: &Path, id: &str) -> Result<Vec<String>, StoreError> {
+    check_rollback_journal_header(db_path)?;
+    let conn = Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    query_record_history(&conn, id)
+}
+
+fn check_rollback_journal_header(db_path: &Path) -> Result<(), StoreError> {
+    let mut header = [0; 20];
+    fs::File::open(db_path)?.read_exact(&mut header)?;
+    if &header[..16] != b"SQLite format 3\0" {
+        return Err(StoreError::Sqlite {
+            detail: format!("{} is not a SQLite database", db_path.display()),
+        });
+    }
+
+    // A read-only SQLite connection can still create sidecars for a WAL-mode database.
+    if header[18..20] != [1, 1] {
+        return Err(StoreError::Sqlite {
+            detail: format!(
+                "{} must use SQLite rollback journaling to read record history",
+                db_path.display()
+            ),
+        });
+    }
+    Ok(())
+}
+
+fn query_record_history(conn: &Connection, id: &str) -> Result<Vec<String>, StoreError> {
+    let mut stmt = conn.prepare("SELECT json FROM records WHERE id = ?1 ORDER BY seq ASC")?;
+    let rows = stmt.query_map([id], |row| row.get(0))?;
+    let history = rows.collect::<Result<Vec<_>, _>>()?;
+    if history.is_empty() {
+        return Err(StoreError::Missing { id: id.to_string() });
+    }
+    Ok(history)
 }
 
 fn put_unit_row(conn: &Connection, unit: &TranslationUnit) -> Result<(), StoreError> {
@@ -301,6 +332,93 @@ mod tests {
         assert!(history[0].contains("raw"));
         assert!(history[1].contains("slice"));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn read_only_history_keeps_order_and_does_not_create_store_files() {
+        let (store, root) = open_temp();
+        let database = root.join("store.sqlite");
+        let blobs = root.join("blobs");
+        let first = r#"{"schema_version":"1.0.0","id":"dr_1","chosen":"raw"}"#;
+        let second = r#"{"schema_version":"1.0.0","id":"dr_1","chosen":"slice"}"#;
+        store.append_record("dr_1", first).unwrap();
+        store.append_record("dr_1", second).unwrap();
+        fs::remove_dir(&blobs).unwrap();
+        let before = fs::read(&database).unwrap();
+
+        assert_eq!(
+            read_record_history(&database, "dr_1").unwrap(),
+            [first, second]
+        );
+        assert!(matches!(
+            read_record_history(&database, "missing"),
+            Err(StoreError::Missing { .. })
+        ));
+
+        assert_eq!(fs::read(&database).unwrap(), before);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn read_only_history_leaves_a_missing_database_missing() {
+        let (store, root) = open_temp();
+        let database = root.join("missing.sqlite");
+
+        assert!(matches!(
+            read_record_history(&database, "dr_1"),
+            Err(StoreError::Io { .. })
+        ));
+        assert!(!database.exists());
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn read_only_history_does_not_initialize_a_database_with_no_record_schema() {
+        let (store, root) = open_temp();
+        let database = root.join("unrelated.sqlite");
+        let conn = Connection::open(&database).unwrap();
+        conn.execute("CREATE TABLE unrelated (value INTEGER)", [])
+            .unwrap();
+        drop(conn);
+        let before = fs::read(&database).unwrap();
+
+        assert!(matches!(
+            read_record_history(&database, "dr_1"),
+            Err(StoreError::Sqlite { .. })
+        ));
+        assert_eq!(fs::read(&database).unwrap(), before);
+
+        drop(store);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn read_only_history_rejects_wal_without_creating_sidecars() {
+        let (store, root) = open_temp();
+        let database = root.join("store.sqlite");
+        let wal = root.join("store.sqlite-wal");
+        let shm = root.join("store.sqlite-shm");
+        let mode: String = store
+            .conn
+            .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, "wal");
+        drop(store);
+        assert!(!wal.exists() && !shm.exists());
+
+        let error = read_record_history(&database, "dr_1").unwrap_err();
+
+        assert!(
+            error
+                .to_string()
+                .contains("must use SQLite rollback journaling")
+        );
+        assert!(!wal.exists() && !shm.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
