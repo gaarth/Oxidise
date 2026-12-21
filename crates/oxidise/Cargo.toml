@@ -16,9 +16,6 @@ oxidise-ir = { path = "../oxidise-ir", version = "0.1.0" }
 oxidise-l0 = { path = "../oxidise-l0", version = "0.1.0" }
 oxidise-ladder = { path = "../oxidise-ladder", version = "0.1.0" }
 oxidise-plan = { path = "../oxidise-plan", version = "0.1.0" }
-oxidise-report = { path = "../oxidise-report", version = "0.1.0" }
-oxidise-store = { path = "../oxidise-store", version = "0.1.0" }
-oxidise-verify = { path = "../oxidise-verify", version = "0.1.0" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 

@@ -435,9 +435,6 @@ dependencies = [
  "oxidise-l0",
  "oxidise-ladder",
  "oxidise-plan",
- "oxidise-report",
- "oxidise-store",
- "oxidise-verify",
  "tracing",
  "tracing-subscriber",
 ]
