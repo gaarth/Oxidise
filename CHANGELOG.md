@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Render a stored Decision Record from `oxidise report --record`.
 - Record the pointer that receives a Clang allocation call.
 - Analyze an IR bundle from the CLI and optionally store it in SQLite.
 - Fix the Clang shim build with the pinned LLVM 23.1.7 distribution.
