@@ -47,7 +47,8 @@ public:
 
   void InclusionDirective(clang::SourceLocation, const clang::Token&, llvm::StringRef file_name,
                           bool, clang::CharSourceRange, clang::OptionalFileEntryRef, llvm::StringRef,
-                          llvm::StringRef, const clang::Module*, bool, bool) override {
+                          llvm::StringRef, const clang::Module*, bool,
+                          clang::SrcMgr::CharacteristicKind) override {
     includes_.push_back(file_name.str());
   }
 
