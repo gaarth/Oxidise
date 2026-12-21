@@ -310,6 +310,26 @@ fn render_markdown(input: &ReportInput, records: &[DecisionRecord]) -> String {
             "- [{:?}] {:.2} {} {} ({:?})",
             record.band, record.confidence, record.id, record.chosen, record.tier
         ));
+        lines.push(format!("  - action: {}", record.action));
+        lines.push(format!("  - location: {}", record.location.c));
+        lines.push(format!(
+            "  - rust: {}",
+            rust_location(&record.location.rust)
+        ));
+        lines.push(format!(
+            "  - build: {}",
+            build_label(record.verification.build)
+        ));
+        if record.evidence.is_empty() {
+            lines.push("  - evidence: none".to_string());
+        } else {
+            for item in &record.evidence {
+                lines.push(format!(
+                    "  - evidence: {} ({}) {}",
+                    item.id, item.kind, item.summary
+                ));
+            }
+        }
     }
     lines.push(String::new());
     lines.push("## Not verified".to_string());
@@ -332,12 +352,39 @@ fn render_html(input: &ReportInput, records: &[DecisionRecord]) -> String {
         escape(&input.module)
     );
     for record in records {
+        body.push_str("<li>");
         body.push_str(&format!(
-            "<li>{} {} {}</li>",
+            "<p>{} {:.2} {} {} {}</p>",
             escape(&format!("{:?}", record.band)),
+            record.confidence,
             escape(&record.id),
-            escape(&record.chosen)
+            escape(&record.chosen),
+            escape(&format!("{:?}", record.tier))
         ));
+        body.push_str(&format!("<p>action: {}</p>", escape(&record.action)));
+        body.push_str(&format!("<p>location: {}</p>", escape(&record.location.c)));
+        body.push_str(&format!(
+            "<p>rust: {}</p>",
+            escape(rust_location(&record.location.rust))
+        ));
+        body.push_str(&format!(
+            "<p>build: {}</p>",
+            escape(build_label(record.verification.build))
+        ));
+        body.push_str("<ul>");
+        if record.evidence.is_empty() {
+            body.push_str("<li>evidence: none</li>");
+        } else {
+            for item in &record.evidence {
+                body.push_str(&format!(
+                    "<li>evidence: {} ({}) {}</li>",
+                    escape(&item.id),
+                    escape(&item.kind),
+                    escape(&item.summary)
+                ));
+            }
+        }
+        body.push_str("</ul></li>");
     }
     body.push_str("</ol><h2>Not verified</h2><ul>");
     if input.not_verified.is_empty() {
@@ -351,6 +398,18 @@ fn render_html(input: &ReportInput, records: &[DecisionRecord]) -> String {
     }
     body.push_str("</ul></article>");
     body
+}
+
+fn rust_location(rust: &str) -> &str {
+    if rust.is_empty() { "(none)" } else { rust }
+}
+
+fn build_label(status: BuildStatus) -> &'static str {
+    match status {
+        BuildStatus::Pass => "pass",
+        BuildStatus::Fail => "fail",
+        BuildStatus::NotRun => "not run",
+    }
 }
 
 fn escape(text: &str) -> String {
@@ -462,5 +521,42 @@ mod tests {
         assert!(first.json.contains("dr_a"));
         let gold = include_str!("../../../tests/gold/report/demo.md").replace('\r', "");
         assert_eq!(first.markdown, gold.trim_end());
+        let html_gold = include_str!("../../../tests/gold/report/demo.html").replace('\r', "");
+        assert_eq!(first.html, html_gold.trim_end());
+        assert!(first.markdown.contains("action: review"));
+        assert!(first.markdown.contains("location: demo.c:1"));
+        assert!(
+            first
+                .markdown
+                .contains("evidence: ev1 (nullability) unknown stays raw")
+        );
+        assert!(first.markdown.contains("build: not run"));
+    }
+
+    #[test]
+    fn a_failed_build_is_named_in_markdown_and_html() {
+        let mut failed = record_unsealed("dr_fail", Tier::NeedsHuman, 0.20);
+        failed.verification.build = BuildStatus::Fail;
+        failed.location.c = "alloc.c:4".to_string();
+        failed.location.rust = "src/alloc.rs:9".to_string();
+        failed.action = "do not apply".to_string();
+        failed.evidence = vec![EvidenceRef {
+            id: "ev-build".to_string(),
+            kind: "build".to_string(),
+            summary: "cargo check failed".to_string(),
+        }];
+        let input = ReportInput {
+            module: "alloc".to_string(),
+            records: vec![failed.seal(BandThresholds::default()).unwrap()],
+            not_verified: vec!["the build gate failed".to_string()],
+        };
+        let rendered = render(&input).unwrap();
+        let gold = include_str!("../../../tests/gold/report/fail.md").replace('\r', "");
+        assert_eq!(rendered.markdown, gold.trim_end());
+        let html_gold = include_str!("../../../tests/gold/report/fail.html").replace('\r', "");
+        assert_eq!(rendered.html, html_gold.trim_end());
+        assert!(rendered.markdown.contains("build: fail"));
+        assert!(rendered.html.contains("build: fail"));
+        assert!(rendered.json.contains("\"build\": \"fail\""));
     }
 }
