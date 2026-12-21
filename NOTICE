@@ -8,3 +8,9 @@ Licence: BSD-3-Clause
 Copyright: 2017-2019 Galois, Inc., Immunant, Inc.
 The licence text is third_party/licenses/c2rust-e9ccd715-LICENSE.
 Galois, Inc. and Immunant, Inc. do not endorse Oxidise.
+
+This product links SQLite through rusqlite 0.44.0 with the bundled feature.
+libsqlite3-sys 0.41.0 ships that SQLite source. SQLite is in the public domain.
+The blessing copied from the bundled sqlite3.h is
+third_party/licenses/sqlite-libsqlite3-sys-0.41.0.txt.
+rusqlite and libsqlite3-sys are MIT.
