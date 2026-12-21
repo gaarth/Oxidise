@@ -1,0 +1,26 @@
+name: reference-image
+
+on:
+  push:
+    branches: [gaarth/m11-split-reference-llvm]
+
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the composed reference image
+        run: docker build --target reference -t oxidise-reference -f .devcontainer/Dockerfile .
+      - name: Translate a tiny C file with no network
+        run: |
+          set -eu
+          work="$RUNNER_TEMP/tiny-c"
+          mkdir -p "$work"
+          printf '%s\n' 'int add(int a, int b) { return a + b; }' > "$work/probe.c"
+          printf '%s\n' '[{"directory":"'"$work"'","command":"clang -c probe.c","file":"probe.c"}]' > "$work/compile_commands.json"
+          chmod -R a+rwX "$work"
+          docker run --rm --network none -v "$work:/work" -w /work oxidise-reference \
+            bash -lc 'c2rust transpile --help >/dev/null && c2rust transpile compile_commands.json --emit-build-files --output-dir /work/out && test -f /work/out/Cargo.toml && find /work/out -name "*.rs" | grep -q . && rustup run nightly-2023-04-15 cargo check --offline --manifest-path /work/out/Cargo.toml'
+          test -f "$work/out/Cargo.toml"
+          find "$work/out" -name '*.rs'
