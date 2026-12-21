@@ -10,7 +10,11 @@ find_package(Clang REQUIRED CONFIG)
 
 add_executable(oxidise-clang-shim src/main.cpp)
 target_include_directories(oxidise-clang-shim PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
-target_compile_definitions(oxidise-clang-shim PRIVATE ${LLVM_DEFINITIONS})
+separate_arguments(llvm_definitions NATIVE_COMMAND "${LLVM_DEFINITIONS}")
+target_compile_definitions(oxidise-clang-shim PRIVATE ${llvm_definitions})
+if(NOT LLVM_ENABLE_RTTI)
+  target_compile_options(oxidise-clang-shim PRIVATE -fno-rtti)
+endif()
 
 if(TARGET clang-cpp)
   target_link_libraries(oxidise-clang-shim PRIVATE clang-cpp)
@@ -27,5 +31,17 @@ else()
     clangSema
     clangEdit
     clangDriver
+  )
+endif()
+
+include(CTest)
+if(BUILD_TESTING)
+  add_test(NAME clang_include_callback
+    COMMAND oxidise-clang-shim
+      "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures/sp02_include.c"
+      -- -x c -std=c11
+  )
+  set_tests_properties(clang_include_callback PROPERTIES
+    PASS_REGULAR_EXPRESSION [=["includes":\["sp02_branch_macro.c"\]]=]
   )
 endif()

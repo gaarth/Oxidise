@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Fix the Clang shim build with the pinned LLVM 23.1.7 distribution.
 - Keep unresolved free operands separate and restart repeated-free tracking at named allocations.
 - Add cargo gates, differential comparison, layout checks, and a sanitizer runner.
 - Render Decision Records as JSON, Markdown, and HTML, and reject a confidence above the tier cap.
