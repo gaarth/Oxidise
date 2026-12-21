@@ -44,4 +44,11 @@ if(BUILD_TESTING)
   set_tests_properties(clang_include_callback PROPERTIES
     PASS_REGULAR_EXPRESSION [=["includes":\["sp02_branch_macro.c"\]]=]
   )
+  add_test(NAME clang_allocation_bindings
+    COMMAND "${CMAKE_COMMAND}"
+      "-DSHIM=$<TARGET_FILE:oxidise-clang-shim>"
+      "-DCLANG=${LLVM_TOOLS_BINARY_DIR}/clang"
+      "-DFIXTURE=${CMAKE_CURRENT_SOURCE_DIR}/../../tests/fixtures/clang_alloc_bindings.c"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/alloc-bindings.cmake"
+  )
 endif()
