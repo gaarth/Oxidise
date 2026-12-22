@@ -1,49 +1,72 @@
 # Oxidise
 
-Oxidise migrates a C project toward Rust. v1 wraps C2Rust as a pinned subprocess. It does not fork C2Rust, and Galois, Inc. and Immunant, Inc. do not endorse Oxidise.
+Oxidise translates C to Rust with pinned C2Rust and can apply verified L1 rewrites.
 
-C2Rust tag `v0.22.1`, commit `e9ccd715597f7d63e8635629f4450e040a230118`. Copyright 2017-2019 Galois, Inc., Immunant, Inc. Licence: BSD-3-Clause, copied in `third_party/licenses/c2rust-e9ccd715-LICENSE`.
+## Quick start
 
-The project licence is MIT OR Apache-2.0. See `LICENSE-MIT` and `LICENSE-APACHE`.
-
-## Fixture
-
-Open the devcontainer in `.devcontainer`. The image is the supported environment. Linux is the reference host. The first image pull is not part of the 15-minute contributor path.
-
-```text
-cargo xtask build-shim
-cargo test -p oxidise --test walking_skeleton
-```
-
-`cargo xtask build-shim` needs the LLVM 23.1.7 tree unpacked at `LLVM_PREFIX` (the image uses `/opt/llvm`). The walking skeleton runs a layout `cargo check` and then the pinned `c2rust` binary. On a machine without that binary the test records the miss. It does not report success.
-
-## Mixed C and Rust demo
-
-Run this in the Linux reference environment with Clang, CMake, Ninja, and the pinned C2Rust executable on PATH.
+With Oxidise installed, convert a standalone C file in two commands.
 
 ```sh
-cargo xtask build-shim
-cargo build --locked -p oxidise
-repo="$PWD"
-demo="$(mktemp -d)"
-cp -R tests/fixtures/mixed_project "$demo/project"
-oxidise="$repo/target/debug/oxidise"
-shim="$repo/target/shim/oxidise-clang-shim"
-
-"$oxidise" init "$demo/project"
-"$oxidise" analyze --project "$demo/project" --trusted --shim "$shim"
-"$oxidise" migrate "$demo/project" --trusted --shim "$shim" \
-  --module packet.c --use-rust --layout layout.json --out "$demo/migration"
-"$oxidise" verify --project "$demo/migration"
-"$oxidise" report --project "$demo/migration" --format md
+oxidise init hello.c
+oxidise migrate hello.c --level 1
 ```
 
-The report retains the Cargo build, original C tests, C tests linked against the Rust library, sanitizer run, and ABI layout results. It marks the differential check as unrun unless a paired probe is supplied.
+The Rust crate is at `oxidise-migration/rust`. If `hello.c` defines `main`, run it with
+`cargo run --manifest-path oxidise-migration/rust/Cargo.toml`.
 
-Set `OXIDISE_TEST_SHIM="$shim"` and run `cargo test -p oxidise --test real_project -- --ignored` for the native tests, including the deliberate test failure.
+For a trusted local CMake or Make project, run these from the same working directory.
 
-Run `"$oxidise" bench --tier A,B` for the corpus inventory, or supply a prepared project manifest to measure wrapped and direct C2Rust. See [the migration guide](docs/book/src/migrate.md) for the evaluation inputs.
+```sh
+oxidise init ./c-project
+oxidise migrate --level 1
+oxidise report --format md
+```
 
-## Disk
+Init uses an existing compilation database or captures one with CMake and Ninja or
+Bear and Make. Bear runs the default Make target. To select a single captured source,
+use `oxidise migrate src/module.c --level 1`.
 
-The devcontainer downloads the official LLVM 23.1.7 Linux archive (about 2 GB compressed) and builds the pinned C2Rust binary while the image builds.
+```sh
+oxidise analyze
+oxidise plan
+oxidise migrate src/module.c --level 0 --dry-run
+oxidise verify
+oxidise report --format html
+```
+
+Level 0 keeps C2Rust output. Level 1 is the default and verifies each proposed
+rewrite. Migration writes to a new directory. Use `--out other-directory` to
+change it and `--project other-directory` with verify or report to read it.
+`oxidise verify src/module.c` checks that the published crate includes that module
+and runs fresh Cargo gates for the crate. `--use-rust` enables original and mixed
+C/Rust tests for a project with the [build integration](docs/book/src/migrate.md).
+
+## Install
+
+Use Linux, WSL, or the repository devcontainer. You need Rust, CMake, Ninja, the
+LLVM/Clang development packages, and pinned `c2rust` on PATH. Install Bear if you
+need Make capture. The reference environment already supplies LLVM and C2Rust.
+
+From the Oxidise checkout, install the CLI and place the shim beside it.
+
+```sh
+cargo install --locked --path crates/oxidise
+cargo xtask build-shim
+install target/shim/oxidise-clang-shim "${CARGO_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}/bin/"
+```
+
+Oxidise finds the shim beside the executable, in the checkout's `target/shim/`,
+or through `OXIDISE_SHIM` or PATH. The build finds LLVM at `/opt/llvm` or through
+`llvm-config` on PATH. `LLVM_PREFIX` and `--shim` remain available as overrides.
+Project commands execute locally by default. Pass `--image` with a provisioned
+local toolchain image to sandbox analysis and migration.
+
+## Checks and benchmarks
+
+From the checkout, run `oxidise bench` to compare the release corpus with direct
+C2Rust. The paired CMake/Make smoke and the ten-case SP-09 pilot are separate runs
+in [benchmarks](benchmarks/sp09/README.md).
+
+C2Rust is pinned to tag `v0.22.1`, commit `e9ccd715597f7d63e8635629f4450e040a230118`.
+Its [BSD-3-Clause licence](third_party/licenses/c2rust-e9ccd715-LICENSE) covers
+the external C2Rust subprocess. Oxidise is MIT OR Apache-2.0.

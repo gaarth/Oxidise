@@ -51,6 +51,7 @@ pub(super) fn run_workspace(
         "--env=CARGO_NET_OFFLINE=true",
         "--env=CARGO_HOME=/tmp/cargo",
         "--env=CARGO_TARGET_DIR=/stage/cargo-target",
+        "--env=CARGO_BUILD_BUILD_DIR=/stage/cargo-target",
         "--mount",
         &project_mount,
         "--mount",

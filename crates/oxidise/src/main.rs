@@ -1,19 +1,18 @@
 //! User-facing Oxidise command.
 
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use oxidise_plan::ModuleNode;
-
-use oxidise::{bench, init, migrate, plan_text};
+use oxidise::{bench, init};
 
 mod analyze;
 mod bench_cases;
 mod layout_cli;
+mod local;
 mod project;
 mod report;
 mod verify;
@@ -41,7 +40,7 @@ struct Cli {
 enum Commands {
     /// Capture a build and write `oxidise.toml`.
     Init {
-        /// Project root.
+        /// C source file or project directory.
         path: PathBuf,
         /// Record that the capture is containerised.
         #[arg(long)]
@@ -53,14 +52,14 @@ enum Commands {
     /// Analyze the evidence in an existing IR bundle.
     Analyze {
         /// JSON bundle to analyze.
-        #[arg(long, required_unless_present = "project", conflicts_with = "project")]
+        #[arg(long, conflicts_with = "project")]
         ir: Option<PathBuf>,
         /// Capture and analyze this C project.
         #[arg(long)]
         project: Option<PathBuf>,
         /// Pinned LLVM shim.
-        #[arg(long, default_value = "oxidise-clang-shim")]
-        shim: PathBuf,
+        #[arg(long)]
+        shim: Option<PathBuf>,
         /// Immutable analysis sandbox image.
         #[arg(long, conflicts_with = "trusted")]
         image: Option<String>,
@@ -76,25 +75,28 @@ enum Commands {
     },
     /// Show a leaves-first migration order.
     Plan {
-        /// Existing C project. Omit to see the planning demo.
+        /// Existing C project. Defaults to the active project.
         project: Option<PathBuf>,
     },
     /// Translate and build an existing C project.
     Migrate {
-        /// Existing C project. Omit to run the lift demo.
+        /// Captured C module. A directory selects a project for compatibility.
+        target: Option<PathBuf>,
+        /// Override the active C project directory.
+        #[arg(long)]
         project: Option<PathBuf>,
         /// Show the migration plan without writing artifacts.
         #[arg(long)]
         dry_run: bool,
         /// Migrate only this captured C source. Repeat to select multiple modules.
-        #[arg(long, requires = "project")]
+        #[arg(long)]
         module: Vec<PathBuf>,
-        /// New output directory, or the summary file for the lift demo.
+        /// New output directory. Defaults to oxidise-migration.
         #[arg(long)]
         out: Option<PathBuf>,
         /// Pinned LLVM shim executable.
-        #[arg(long, default_value = "oxidise-clang-shim")]
-        shim: PathBuf,
+        #[arg(long)]
+        shim: Option<PathBuf>,
         /// Pinned C2Rust executable.
         #[arg(long, default_value = "c2rust")]
         c2rust: PathBuf,
@@ -108,8 +110,11 @@ enum Commands {
         #[arg(long)]
         binary: Option<String>,
         /// Attempt bounded nullable-scalar and explicit unsafe source rewrites.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "level")]
         lift: bool,
+        /// 0 keeps the direct translation. 1 attempts verified source lifts (default).
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=1))]
+        level: Option<u8>,
         /// Run the original C tests against both C and the linked Rust library.
         #[arg(long)]
         use_rust: bool,
@@ -162,7 +167,7 @@ enum Commands {
         #[arg(long)]
         record: Option<String>,
         /// Migration directory whose persisted Decision Records form the project report.
-        #[arg(long, required_unless_present = "record", conflicts_with = "record")]
+        #[arg(long, conflicts_with = "record")]
         project: Option<PathBuf>,
         /// Directory containing the existing SQLite store.
         #[arg(long, default_value = ".")]
@@ -176,12 +181,11 @@ enum Commands {
     },
     /// Run the Cargo build gates on one crate directory.
     Verify {
+        /// Verify the published crate containing this captured module.
+        #[arg(conflicts_with = "crate_dir")]
+        module: Option<PathBuf>,
         /// Crate directory with a `Cargo.toml`.
-        #[arg(
-            long = "crate",
-            required_unless_present = "project",
-            conflicts_with = "project"
-        )]
+        #[arg(long = "crate", conflicts_with = "project")]
         crate_dir: Option<PathBuf>,
         /// Read the persisted verification result from this migration directory.
         #[arg(long)]
@@ -192,15 +196,15 @@ enum Commands {
         /// JSON case manifest with original, migrated, and direct baseline probes.
         #[arg(long)]
         cases: Option<PathBuf>,
-        /// Evaluate captured projects listed in this JSON corpus manifest.
+        /// Evaluate captured projects listed in this TOML or JSON manifest.
         #[arg(long, conflicts_with = "cases")]
         manifest: Option<PathBuf>,
         /// Comma-separated release tiers.
         #[arg(long, value_delimiter = ',', default_value = "A,B")]
         tier: Vec<project::evaluation::Tier>,
         /// Installed pinned LLVM shim.
-        #[arg(long, default_value = "oxidise-clang-shim")]
-        shim: PathBuf,
+        #[arg(long)]
+        shim: Option<PathBuf>,
         /// Installed pinned C2Rust executable.
         #[arg(long, default_value = "c2rust")]
         c2rust: PathBuf,
@@ -237,6 +241,9 @@ fn run(cli: Cli) -> Result<()> {
             dry_run,
         } => {
             let output = init(&path, container, dry_run)?;
+            if !dry_run {
+                local::activate(&path)?;
+            }
             if cli.json {
                 println!(
                     "{{\"hash\":\"{}\",\"dry_run\":{}}}",
@@ -255,23 +262,18 @@ fn run(cli: Cli) -> Result<()> {
             store,
             dry_run,
         } => {
-            let report = if let Some(path) = project {
-                anyhow::ensure!(
-                    !(cli.no_network && trusted),
-                    "--no-network requires an image for project analysis"
-                );
+            let report = if let Some(ir) = ir {
+                analyze::run(&ir, store.as_deref(), dry_run)?
+            } else {
+                let trusted = local_execution(cli.no_network, image.as_deref())? || trusted;
+                let path = project.map_or_else(local::project, Ok)?;
                 let project = project::Project::load(&path)?;
+                let shim = local::shim(shim, image.as_deref())?;
                 let bundle = project::analyse(&project, &shim, image.as_deref(), trusted)?;
                 let default_store = path.join(".oxidise");
                 analyze::from_bundle(
                     &bundle,
                     Some(store.as_deref().unwrap_or(&default_store)),
-                    dry_run,
-                )?
-            } else {
-                analyze::run(
-                    &ir.ok_or_else(|| anyhow::anyhow!("missing IR bundle"))?,
-                    store.as_deref(),
                     dry_run,
                 )?
             };
@@ -281,9 +283,8 @@ fn run(cli: Cli) -> Result<()> {
                 analyze::print(&report);
             }
         }
-        Commands::Plan {
-            project: Some(path),
-        } => {
+        Commands::Plan { project } => {
+            let path = project.map_or_else(local::project, Ok)?;
             let plan = project::Project::load(&path)?.plan()?;
             if cli.json {
                 println!("{}", serde_json::json!({ "plan": plan }));
@@ -291,41 +292,19 @@ fn run(cli: Cli) -> Result<()> {
                 println!("{plan}");
             }
         }
-        Commands::Plan { project: None } => {
-            let nodes = vec![
-                ModuleNode {
-                    name: "leaf".to_string(),
-                    depends_on: vec![],
-                    loc: 10,
-                    unsafe_count: 0,
-                    unsupported: vec![],
-                },
-                ModuleNode {
-                    name: "root".to_string(),
-                    depends_on: vec!["leaf".to_string()],
-                    loc: 20,
-                    unsafe_count: 1,
-                    unsupported: vec![],
-                },
-            ];
-            let text = plan_text(&nodes);
-            let again = plan_text(&nodes);
-            if text != again {
-                anyhow::bail!("FR-CLI-003: plan text changed between two runs");
-            }
-            println!("{text}");
-        }
         Commands::Migrate {
+            target,
             project,
             dry_run,
             out,
-            module,
+            mut module,
             shim,
             c2rust,
             image,
             trusted,
             binary,
             lift,
+            level,
             use_rust,
             require_verification,
             layout,
@@ -333,12 +312,16 @@ fn run(cli: Cli) -> Result<()> {
             probe_input,
             probe_image,
         } => {
-            anyhow::ensure!(
-                !(cli.no_network && trusted && !dry_run),
-                "FR-SEC-009: --no-network requires an image for project migration"
-            );
-            let text = if let Some(path) = project {
-                let out = out.unwrap_or_else(|| PathBuf::from("oxidise-migration"));
+            let trusted = local_execution(cli.no_network && !dry_run, image.as_deref())? || trusted;
+            let path = match target {
+                Some(path) if project.is_none() && path.is_dir() => path,
+                selected => {
+                    module.extend(selected);
+                    project.map_or_else(local::project, Ok)?
+                }
+            };
+            let out = out.unwrap_or_else(default_output);
+            let text = {
                 let c = probe_c
                     .filter(|_| !dry_run)
                     .map(std::fs::canonicalize)
@@ -364,6 +347,11 @@ fn run(cli: Cli) -> Result<()> {
                 } else {
                     None
                 };
+                let shim = if dry_run {
+                    PathBuf::new()
+                } else {
+                    local::shim(shim, image.as_deref())?
+                };
                 project::migrate(
                     &project::Project::load(&path)?.select(&module)?,
                     project::Options {
@@ -374,20 +362,13 @@ fn run(cli: Cli) -> Result<()> {
                         trusted,
                         binary: binary.as_deref(),
                         probe,
-                        lift,
+                        lift: lift || level.unwrap_or(1) == 1,
                         use_rust,
                         require_verification,
                         layout: layout.as_deref(),
                         dry_run,
                     },
                 )?
-            } else {
-                anyhow::ensure!(
-                    probe_input.is_none(),
-                    "paired verification requires a C project"
-                );
-                let out = out.unwrap_or_else(|| PathBuf::from("oxidise-migrate.txt"));
-                migrate(dry_run, &out, true)?
             };
             if !cli.quiet {
                 if cli.json {
@@ -471,28 +452,39 @@ fn run(cli: Cli) -> Result<()> {
             } else {
                 format
             };
-            let document = if let Some(path) = project {
-                report::Run::open(&path)?.render(&path, format)?
+            let document = if let Some(id) = record {
+                report::run(&id, &store, format)?
             } else {
-                let id = record
-                    .as_deref()
-                    .ok_or_else(|| anyhow::anyhow!("missing report record"))?;
-                report::run(id, &store, format)?
+                let path = project.unwrap_or_else(default_output);
+                report::Run::open(&path)?.render(&path, format)?
             };
             println!("{document}");
         }
-        Commands::Verify { crate_dir, project } => {
-            if let Some(path) = project {
+        Commands::Verify {
+            crate_dir,
+            project,
+            module,
+        } => {
+            if crate_dir.is_none() {
+                let path = project.unwrap_or_else(default_output);
                 let run = report::Run::open(&path)?;
+                if let Some(module) = module {
+                    run.require_module(&module)?;
+                }
+                let live = verify::run(&path.join("rust"))?;
+                let accepted = run.accepted && live.accepted;
                 if cli.json {
-                    println!("{}", serde_json::to_string(&run.verification)?);
+                    let mut result = serde_json::to_value(&run.verification)?;
+                    result["accepted"] = serde_json::json!(accepted);
+                    result["current_cargo"] = verify::json(&live);
+                    println!("{result}");
                 } else if !cli.quiet {
-                    println!("Cargo build: {:?}", run.verification.build);
+                    verify::print(&live);
                     for (name, check) in run.verification.checks {
                         println!("{name}: {} ({})", check.status.label(), check.detail);
                     }
                 }
-                anyhow::ensure!(run.accepted, "verification rejected {}", path.display());
+                anyhow::ensure!(accepted, "verification rejected {}", path.display());
                 return Ok(());
             }
             let crate_dir =
@@ -516,7 +508,15 @@ fn run(cli: Cli) -> Result<()> {
             image,
             trusted,
         } => {
+            let default = PathBuf::from("benchmarks/corpus/manifest.toml");
+            let bundled = manifest.is_none() && cases.is_none() && default.is_file();
+            let manifest = manifest.or_else(|| bundled.then_some(default));
             if let Some(path) = manifest {
+                let trusted = if bundled {
+                    local_execution(cli.no_network, image.as_deref())? || trusted
+                } else {
+                    trusted
+                };
                 anyhow::ensure!(
                     !(cli.no_network && trusted),
                     "--no-network requires an image for evaluation"
@@ -524,7 +524,7 @@ fn run(cli: Cli) -> Result<()> {
                 let scorecard = project::evaluation::run(
                     &path,
                     &tier,
-                    &shim,
+                    &local::shim(shim, image.as_deref())?,
                     &c2rust,
                     image.as_deref(),
                     trusted,
@@ -538,4 +538,16 @@ fn run(cli: Cli) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn default_output() -> PathBuf {
+    Path::new("oxidise-migration").into()
+}
+
+fn local_execution(no_network: bool, image: Option<&str>) -> Result<bool> {
+    anyhow::ensure!(
+        !no_network || image.is_some(),
+        "FR-SEC-009: --no-network requires --image for project commands"
+    );
+    Ok(image.is_none())
 }

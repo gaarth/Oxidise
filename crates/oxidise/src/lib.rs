@@ -6,10 +6,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use oxidise_ingest::{
-    BuildSystem, detect_build_system, init_cmake_project, init_project, manifest_hash,
-    write_manifest,
+    BuildSystem, detect_build_system, init_c_file, init_cmake_project, init_make_project,
+    init_project, manifest_hash, write_manifest,
 };
 use oxidise_l0::{C2RUST_COMMIT, C2RustBackend, L0Engine, cargo_check_layout};
 use oxidise_ladder::{apply_box_vec, apply_transactional};
@@ -27,16 +27,32 @@ pub struct InitOutput {
 }
 
 /// Captures a project. `--dry-run` returns the hash and writes nothing.
-pub fn init(root: &Path, container: bool, dry_run: bool) -> Result<InitOutput> {
-    let manifest = if !dry_run
-        && !root.join("compile_commands.json").is_file()
-        && detect_build_system(root) == BuildSystem::Cmake
-    {
-        init_cmake_project(root, container)
+pub fn init(path: &Path, container: bool, dry_run: bool) -> Result<InitOutput> {
+    let path = path
+        .canonicalize()
+        .context("opening the C source or project")?;
+    let (root, manifest) = if path.is_file() {
+        ensure!(
+            path.extension().is_some_and(|ext| ext == "c"),
+            "expected a .c file"
+        );
+        let root = path
+            .parent()
+            .context("C source requires a parent directory")?;
+        (root, init_c_file(&path, container, dry_run))
     } else {
-        init_project(root, container)
-    }
-    .context("FR-ING-010")?;
+        let manifest = if !dry_run && !path.join("compile_commands.json").is_file() {
+            match detect_build_system(&path) {
+                BuildSystem::Cmake => init_cmake_project(&path, container),
+                BuildSystem::Make => init_make_project(&path, container),
+                _ => init_project(&path, container),
+            }
+        } else {
+            init_project(&path, container)
+        };
+        (path.as_path(), manifest)
+    };
+    let manifest = manifest.context("FR-ING-010")?;
     let hash = manifest_hash(&manifest)?;
     write_manifest(root, &manifest, dry_run)?;
     Ok(InitOutput {

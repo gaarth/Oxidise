@@ -42,15 +42,30 @@ fn build_shim() -> Result<()> {
     if !cmake.success() {
         bail!("FR-FE-001: cmake --version failed");
     }
-    let prefix = env::var("LLVM_PREFIX").map_or_else(|_| PathBuf::from("/opt/llvm"), PathBuf::from);
-    let llvm_cmake = prefix.join("lib").join("cmake").join("llvm");
+    let llvm_cmake = if let Some(prefix) = env::var_os("LLVM_PREFIX") {
+        PathBuf::from(prefix).join("lib/cmake/llvm")
+    } else {
+        let conventional = PathBuf::from("/opt/llvm/lib/cmake/llvm");
+        if conventional.is_dir() {
+            conventional
+        } else {
+            let output = Command::new("llvm-config")
+                .arg("--cmakedir")
+                .output()
+                .context("FR-FE-001: install LLVM in /opt/llvm or put llvm-config on PATH")?;
+            if !output.status.success() {
+                bail!("FR-FE-001: llvm-config --cmakedir failed");
+            }
+            PathBuf::from(std::str::from_utf8(&output.stdout)?.trim())
+        }
+    };
     if !llvm_cmake.is_dir() {
         bail!(
             "FR-FE-001: LLVM cmake package is not at {}",
             llvm_cmake.display()
         );
     }
-    let clang_cmake = prefix.join("lib").join("cmake").join("clang");
+    let clang_cmake = llvm_cmake.with_file_name("clang");
     let root = workspace_root();
     let source = root.join("cpp").join("oxidise-clang-shim");
     let build = root.join("target").join("shim");

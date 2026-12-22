@@ -3,6 +3,7 @@
 #![deny(missing_docs)]
 
 use std::collections::BTreeMap;
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -287,17 +288,105 @@ pub fn init_project(root: &Path, container: bool) -> Result<Manifest, IngestErro
     ))
 }
 
+/// Capture one C file without overwriting a project's compilation database.
+pub fn init_c_file(file: &Path, container: bool, dry_run: bool) -> Result<Manifest, IngestError> {
+    const DATABASE: &str = ".oxidise/standalone-compile-commands.json";
+    let root = file.parent().ok_or_else(|| IngestError::Io {
+        detail: "C source requires a parent directory".into(),
+    })?;
+    let database = serde_json::json!([{
+        "directory": root,
+        "file": file,
+        "arguments": ["clang", "-c", file],
+    }])
+    .to_string();
+    if !dry_run {
+        let path = root.join(DATABASE);
+        fs::create_dir_all(root.join(".oxidise"))
+            .and_then(|()| fs::write(path, &database))
+            .map_err(|err| IngestError::Io {
+                detail: err.to_string(),
+            })?;
+    }
+    Ok(manifest_from_capture(
+        root,
+        container,
+        BuildSystem::Unknown,
+        parse_compile_commands(&database),
+        DATABASE,
+    ))
+}
+
+/// Capture the default Make target with Bear when no database has been exported.
+pub fn init_make_project(root: &Path, container: bool) -> Result<Manifest, IngestError> {
+    const DATABASE: &str = ".oxidise/make-compile-commands.json";
+    let run = || -> std::io::Result<_> {
+        fs::create_dir_all(root.join(".oxidise"))?;
+        Command::new("bear")
+            .args(["--output", DATABASE, "--", "make", "-B"])
+            .current_dir(root)
+            .env("PATH", llvm_tool_path()?)
+            .output()
+    };
+    let output = run().map_err(|err| IngestError::Io {
+        detail: format!("FR-ING-002: install Bear to capture the Make build: {err}"),
+    })?;
+    if !output.status.success() {
+        return Err(IngestError::Io {
+            detail: format!(
+                "FR-ING-002: Bear/Make failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        });
+    }
+    let text = fs::read_to_string(root.join(DATABASE)).map_err(|err| IngestError::Io {
+        detail: format!("FR-ING-002: reading Make compilation database: {err}"),
+    })?;
+    let capture = parse_compile_commands(&text);
+    if capture.commands.is_empty() {
+        return Err(IngestError::Io {
+            detail: "FR-ING-002: the default Make target compiled no files".into(),
+        });
+    }
+    Ok(manifest_from_capture(
+        root,
+        container,
+        BuildSystem::Make,
+        capture,
+        DATABASE,
+    ))
+}
+
+/// Resolve the compiler search path for child processes, with LLVM_PREFIX as an optional override.
+pub fn llvm_tool_path() -> std::io::Result<std::ffi::OsString> {
+    let prefix = env::var_os("LLVM_PREFIX")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/opt/llvm"));
+    let bin = prefix.join("bin");
+    let path = env::var_os("PATH").unwrap_or_default();
+    if bin.is_dir() {
+        env::join_paths(std::iter::once(bin).chain(env::split_paths(&path)))
+            .map_err(std::io::Error::other)
+    } else {
+        Ok(path)
+    }
+}
+
 /// Generates a Ninja compilation database for CMake projects without a root database.
 pub fn init_cmake_project(root: &Path, container: bool) -> Result<Manifest, IngestError> {
     const BUILD_DIR: &str = ".oxidise/cmake-capture";
     const DATABASE: &str = ".oxidise/cmake-capture/compile_commands.json";
     let build = root.join(BUILD_DIR);
+    let path = llvm_tool_path().map_err(|err| IngestError::Io {
+        detail: err.to_string(),
+    })?;
     let output = std::process::Command::new("cmake")
         .arg("-S")
         .arg(root)
         .arg("-B")
         .arg(&build)
         .args(["-G", "Ninja", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"])
+        .env("PATH", path)
         .output()
         .map_err(|err| IngestError::Io {
             detail: format!("FR-ING-002: launching CMake: {err}"),

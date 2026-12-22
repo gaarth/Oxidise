@@ -1,10 +1,10 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use oxidise_report::{
-    BandThresholds, BuildStatus, DecisionRecord, RenderedReport, ReportInput, SCHEMA_VERSION,
-    Verification, render,
+    BandThresholds, BuildStatus, CheckStatus, DecisionRecord, RenderedReport, ReportInput,
+    SCHEMA_VERSION, Verification, render,
 };
 use oxidise_store::read_record_history;
 use serde::Deserialize;
@@ -46,11 +46,27 @@ fn read_record(record: &str, store: &Path) -> Result<DecisionRecord> {
 pub(super) struct Run {
     project: String,
     records: Vec<String>,
+    #[serde(default)]
+    modules: Vec<PathBuf>,
     pub accepted: bool,
     pub verification: Verification,
 }
 
 impl Run {
+    pub fn require_module(&self, module: &Path) -> Result<()> {
+        let module = if module.extension().is_none() {
+            module.with_extension("c")
+        } else {
+            module.to_path_buf()
+        };
+        ensure!(
+            self.modules.contains(&module),
+            "the published migration does not contain {}",
+            module.display()
+        );
+        Ok(())
+    }
+
     pub fn open(output: &Path) -> Result<Self> {
         let file = output.join("result.json");
         serde_json::from_slice(&std::fs::read(&file)?)
@@ -65,6 +81,12 @@ impl Run {
             .collect::<Result<Vec<_>>>()?;
         let mut limits = Vec::new();
         for (name, check) in &self.verification.checks {
+            if !matches!(
+                check.status,
+                CheckStatus::Fail | CheckStatus::Incomplete | CheckStatus::NotRun
+            ) {
+                continue;
+            }
             limits.push(format!(
                 "{name}: {} ({})",
                 check.status.label(),

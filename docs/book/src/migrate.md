@@ -1,17 +1,26 @@
 # Migrate and compare
 
-Capture the project with `oxidise init PROJECT` and run `oxidise plan PROJECT` for the source order. `oxidise analyze --project PROJECT` captures IR and writes it to the project store. Use `--dry-run` on analysis to read without changing the store, or on migration to print the plan without creating artifacts.
-
-Build and analyze trusted local input with `--trusted`. For sandboxed analysis and migration, specify the immutable local Linux toolchain image ID with `--image`. The image needs the pinned shim, C2Rust, and the Rust toolchain used by the emitted crate. The build sandbox runs without network access and mounts the captured project read-only.
-
 ```sh
-oxidise migrate ./c-library --image "$image_id" --shim /usr/local/bin/oxidise-clang-shim \
-  --module packet.c --use-rust --layout layout.json --out ./migration
-oxidise verify --project ./migration
-oxidise report --project ./migration --format md
+oxidise init ./c-library
+oxidise migrate packet.c --level 1
+oxidise verify packet.c
+oxidise report --format md
 ```
 
-Use a fresh output directory. Leave `--module` off to migrate all captured C inputs, or repeat it to select several translation units. A migration with failed selected gates returns a nonzero status and keeps the gate results in `result.json`, the Decision Record store, and the rendered reports.
+Use a fresh output directory. The default is `oxidise-migration`. Use `--out` to
+choose a different directory and pass it to verify or report with `--project`.
+Omit the module to migrate all captured C sources. Repeat `--module` to select
+several. Migration returns an error if selected gates fail and records those
+results when the translated crate is available. Verify rechecks the published
+Rust crate and reports the original migration's recorded checks.
+
+Level 0 retains the generated Rust. Level 1 is the default. It verifies each
+mapped source rewrite independently and restores rejected edits.
+
+These commands run local build tools. Supply an immutable local Linux toolchain
+image with `--image` to sandbox analysis or migration. The image needs the pinned
+shim, C2Rust, and Rust toolchain. The sandbox mounts the project read-only and
+runs without network access.
 
 ## Original and mixed tests
 
@@ -48,13 +57,13 @@ oxidise verify-differential --image "$runtime_id" --contract bytes --case exampl
   --input input.bin --c-probe ./c-probe --rust-probe ./rust-probe
 ```
 
-`--require-verification` requires the selected migration to produce original and mixed test results, sanitizer results, a layout measurement, and a paired differential result. `--lift` enables bounded L1 rewrites, with the selected checks repeated after each candidate and failed rewrites restored.
+`--require-verification` requires the selected migration to produce original and mixed test results, sanitizer results, a layout measurement, and a paired differential result. The selected checks are repeated after each level 1 candidate.
 
 ## Evaluation
 
-`oxidise bench --tier A,B` reports the checked-in release corpus inventory and gaps. To evaluate prepared cases, add `--manifest cases.json` and either `--image` or `--trusted`. Each entry supplies an ID, tier, path, version, source, licence, build command, and original test command. Prepare each project's compilation database first. The commands in the manifest record the preparation provenance. The verification runner uses the CMake or Make integration above when `use_rust` is true.
+`oxidise bench --tier A,B` runs the checked-in release corpus from the Oxidise checkout. To evaluate prepared cases, add `--manifest cases.json` and either `--image` or `--trusted`. Each entry supplies an ID, tier, path, version, source, licence, build command, and original test command. Prepare each project's compilation database first. The commands in the manifest record the preparation provenance. The verification runner uses the CMake or Make integration above when `use_rust` is true.
 
-The evaluator runs the wrapped and direct pinned translator against the same filtered compilation database. Its tier totals give counts for build and test outcomes, mapping, layouts, unsafe lines, and the subset with resolved raw dereference counts. Unavailable results are counted explicitly. `cargo xtask sp09` accepts the same evaluation arguments.
+The evaluator runs the wrapped and direct pinned translator against the same filtered compilation database. Its tier totals give counts for build and test outcomes, mapping, layouts, unsafe lines, L1 outcomes, and the subset with resolved raw dereference counts. Unavailable results are counted explicitly. `cargo xtask sp09` accepts the same evaluation arguments.
 
 Run the repository's CMake and Make smoke cases with `bash benchmarks/run-smoke.sh` after building the CLI and shim. These cases share the same library and test. Keep their results separate from release corpus and SP-09 acceptance.
 

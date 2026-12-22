@@ -94,6 +94,32 @@ pub(super) fn analyse(
             buffer_tier,
         ));
     }
+    let mut local_guards = HashSet::new();
+    for (index, site) in sites
+        .iter()
+        .enumerate()
+        .filter(|(_, site)| site.block.is_some())
+    {
+        let Observation::NullTest { pointer, .. } = &site.observation else {
+            continue;
+        };
+        let parameter = sites.iter().any(|site| {
+            matches!(&site.observation, Observation::Parameter { pointer: decl, .. } if decl == pointer)
+        });
+        let location = &pointer.location;
+        if !parameter && local_guards.insert((&location.file, location.line, location.column)) {
+            evidence.push(fact(
+                function,
+                "FR-ANA-004",
+                &format!("local-{index}"),
+                format!(
+                    "local pointer {} has a null predicate in its CFG",
+                    pointer.name
+                ),
+                EvidenceTier::Heuristic,
+            ));
+        }
+    }
     for (index, site) in sites.iter().enumerate() {
         let Observation::Arithmetic {
             operator,

@@ -1,10 +1,328 @@
 //! Source-preserving lifts for C2Rust output.
 
-use proc_macro2::LineColumn;
+use proc_macro2::{LineColumn, Span};
 use syn::spanned::Spanned;
 use syn::{
     Expr, FnArg, Item, ItemFn, Lit, Pat, PointerMutability, ReturnType, Safety, Stmt, Type, UnOp,
 };
+
+/// A bounded source rewrite that can be verified independently.
+#[derive(Clone, Copy, Debug)]
+pub enum SourceRule {
+    /// Convert a guarded scalar read to an Option.
+    Nullable,
+    /// Make a function-local constant lookup table immutable.
+    ImmutableTable,
+    /// Let the Rust compiler check that the original body is safe.
+    SafeSignature,
+    /// Narrow a guarded FFI read to a justified unsafe block.
+    IsolateRead,
+}
+
+/// Propose one rewrite of the mapped function at the given signature line.
+pub fn rewrite_at(
+    source: &str,
+    line: usize,
+    rule: SourceRule,
+) -> Result<Option<String>, syn::Error> {
+    let file = syn::parse_file(source)?;
+    let edit = file.items.iter().find_map(|item| {
+        let Item::Fn(function) = item else {
+            return None;
+        };
+        if function.sig.fn_token.span.start().line != line
+            || !matches!(function.sig.safety, Safety::Unsafe(_))
+        {
+            return None;
+        }
+        match rule {
+            SourceRule::Nullable => {
+                local_nullable_read(function, source).or_else(|| nullable_read(function, source))
+            }
+            SourceRule::ImmutableTable => immutable_table(function, source),
+            SourceRule::SafeSignature => safe_signature(function, source),
+            SourceRule::IsolateRead => isolate_read(function, source),
+        }
+    });
+    Ok(edit.map(|(start, end, replacement)| {
+        let mut rewritten = source.to_owned();
+        rewritten.replace_range(start..end, &replacement);
+        rewritten
+    }))
+}
+
+fn text_at(source: &str, span: Span) -> Option<&str> {
+    source.get(position(source, span.start())?..position(source, span.end())?)
+}
+
+fn edit_at(source: &str, span: Span, replacement: String) -> Option<(usize, usize, String)> {
+    Some((
+        position(source, span.start())?,
+        position(source, span.end())?,
+        replacement,
+    ))
+}
+
+fn body_edit(function: &ItemFn, source: &str, body: String) -> Option<(usize, usize, String)> {
+    let braces = function.block.brace_token.span;
+    Some((
+        position(source, braces.open().start())? + 1,
+        position(source, braces.close().start())?,
+        body,
+    ))
+}
+
+fn value_of(expr: &Expr) -> Option<&Expr> {
+    match expr {
+        Expr::Return(value) => value.expr.as_deref(),
+        expr => Some(expr),
+    }
+}
+
+fn named(expr: &Expr, name: &syn::Ident) -> bool {
+    matches!(expr, Expr::Path(path) if path.qself.is_none() && path.path.is_ident(name))
+}
+
+fn null_test(expr: &Expr, name: &syn::Ident) -> bool {
+    matches!(expr, Expr::MethodCall(call) if call.method == "is_null"
+        && call.turbofish.is_none() && call.args.is_empty() && named(&call.receiver, name))
+}
+
+fn integer_literal(expr: &Expr) -> bool {
+    match expr {
+        Expr::Cast(cast) => integer_literal(&cast.expr),
+        Expr::Lit(literal) => matches!(literal.lit, Lit::Int(_)),
+        _ => false,
+    }
+}
+
+fn local_nullable_read(function: &ItemFn, source: &str) -> Option<(usize, usize, String)> {
+    let mut params = function.sig.inputs.iter();
+    let (Some(FnArg::Typed(param)), None) = (params.next(), params.next()) else {
+        return None;
+    };
+    let Pat::Ident(value) = param.pat.as_ref() else {
+        return None;
+    };
+    let [Stmt::Local(local), Stmt::Expr(result, _)] = function.block.stmts.as_slice() else {
+        return None;
+    };
+    let Pat::Type(binding) = &local.pat else {
+        return None;
+    };
+    let (Pat::Ident(pointer), Type::Ptr(ty)) = (binding.pat.as_ref(), binding.ty.as_ref()) else {
+        return None;
+    };
+    let ReturnType::Type(_, output) = &function.sig.output else {
+        return None;
+    };
+    let scalar = text_at(source, ty.elem.span())?;
+    if !matches!(param.ty.as_ref(), Type::Path(_))
+        || value.by_ref.is_some()
+        || value.subpat.is_some()
+        || pointer.by_ref.is_some()
+        || pointer.subpat.is_some()
+        || text_at(source, param.ty.span())? != scalar
+        || text_at(source, output.span())? != scalar
+    {
+        return None;
+    }
+    let init = local.init.as_ref()?;
+    let Expr::If(choice) = init.expr.as_ref() else {
+        return None;
+    };
+    let [Stmt::Expr(Expr::RawAddr(address), None)] = choice.then_branch.stmts.as_slice() else {
+        return None;
+    };
+    let Expr::Block(empty) = choice.else_branch.as_ref()?.1.as_ref() else {
+        return None;
+    };
+    let [Stmt::Expr(Expr::Call(null), None)] = empty.block.stmts.as_slice() else {
+        return None;
+    };
+    let Expr::Path(null_fn) = null.func.as_ref() else {
+        return None;
+    };
+    let mut path = null_fn.path.segments.iter();
+    if null_fn.path.leading_colon.is_none()
+        || null_fn.qself.is_some()
+        || path.next()?.ident != "core"
+        || path.next()?.ident != "ptr"
+        || !matches!(path.next()?.ident.to_string().as_str(), "null" | "null_mut")
+        || path.next().is_some()
+        || !null.args.is_empty()
+        || !named(&address.expr, &value.ident)
+    {
+        return None;
+    }
+    let Expr::If(branch) = value_of(result)? else {
+        return None;
+    };
+    let Expr::Unary(test) = branch.cond.as_ref() else {
+        return None;
+    };
+    let [Stmt::Expr(Expr::Unary(read), None)] = branch.then_branch.stmts.as_slice() else {
+        return None;
+    };
+    let Expr::Block(other) = branch.else_branch.as_ref()?.1.as_ref() else {
+        return None;
+    };
+    let [Stmt::Expr(fallback, None)] = other.block.stmts.as_slice() else {
+        return None;
+    };
+    if !matches!(test.op, UnOp::Not(_))
+        || !null_test(&test.expr, &pointer.ident)
+        || !matches!(read.op, UnOp::Deref(_))
+        || !named(&read.expr, &pointer.ident)
+        || !integer_literal(fallback)
+    {
+        return None;
+    }
+    let predicate = text_at(source, choice.cond.span())?;
+    let fallback = text_at(source, fallback.span())?;
+    body_edit(
+        function,
+        source,
+        format!(
+            "\n    let {} = if {predicate} {{ ::core::option::Option::Some({}) }} else {{ ::core::option::Option::None }};\n    {}.unwrap_or({fallback})\n",
+            pointer.ident, value.ident, pointer.ident,
+        ),
+    )
+}
+
+fn immutable_table(function: &ItemFn, source: &str) -> Option<(usize, usize, String)> {
+    let [Stmt::Item(Item::Static(table)), Stmt::Expr(result, _)] = function.block.stmts.as_slice()
+    else {
+        return None;
+    };
+    let syn::StaticMutability::Mut(mutable) = &table.mutability else {
+        return None;
+    };
+    let (Type::Array(_), Expr::Array(values), Expr::Index(read)) =
+        (table.ty.as_ref(), table.expr.as_ref(), value_of(result)?)
+    else {
+        return None;
+    };
+    if !table.attrs.is_empty()
+        || !values.elems.iter().all(integer_literal)
+        || !named(&read.expr, &table.ident)
+    {
+        return None;
+    }
+    // Exclude index expressions that could observe or mutate the table.
+    fn index_only(expr: &Expr) -> bool {
+        match expr {
+            Expr::Cast(cast) => index_only(&cast.expr),
+            Expr::Path(path) => path.qself.is_none() && path.path.get_ident().is_some(),
+            Expr::Lit(_) => integer_literal(expr),
+            Expr::MethodCall(call) => {
+                call.method == "wrapping_rem"
+                    && call.args.len() == 1
+                    && index_only(&call.receiver)
+                    && call.args.iter().all(integer_literal)
+            }
+            _ => false,
+        }
+    }
+    if !index_only(&read.index) {
+        return None;
+    }
+    edit_at(source, mutable.span, String::new())
+}
+
+fn safe_signature(function: &ItemFn, source: &str) -> Option<(usize, usize, String)> {
+    use syn::visit::Visit;
+
+    #[derive(Default)]
+    struct ExplicitUnsafe(bool);
+    impl<'ast> Visit<'ast> for ExplicitUnsafe {
+        fn visit_expr_unsafe(&mut self, _: &'ast syn::ExprUnsafe) {
+            self.0 = true;
+        }
+        fn visit_macro(&mut self, _: &'ast syn::Macro) {
+            self.0 = true;
+        }
+        fn visit_item_fn(&mut self, _: &'ast ItemFn) {
+            self.0 = true;
+        }
+    }
+    let Safety::Unsafe(keyword) = function.sig.safety else {
+        return None;
+    };
+    if function.sig.abi.as_ref()?.name.as_ref()?.value() != "C"
+        || function.sig.variadic.is_some()
+        || function.attrs.iter().any(|attr| {
+            !["no_mangle", "inline", "export_name"]
+                .iter()
+                .any(|name| attr.path().is_ident(name))
+        })
+    {
+        return None;
+    }
+    let mut visit = ExplicitUnsafe::default();
+    visit.visit_block(&function.block);
+    if visit.0 {
+        return None;
+    }
+    // Any implicit unsafe operation now causes a compiler error. The caller must gate the edit.
+    edit_at(source, keyword.span, String::new())
+}
+
+fn isolate_read(function: &ItemFn, source: &str) -> Option<(usize, usize, String)> {
+    let mut params = function.sig.inputs.iter();
+    let (Some(FnArg::Typed(arg)), None) = (params.next(), params.next()) else {
+        return None;
+    };
+    let (Pat::Ident(pointer), Type::Ptr(ty)) = (arg.pat.as_ref(), arg.ty.as_ref()) else {
+        return None;
+    };
+    let [
+        Stmt::Expr(Expr::If(guard), _),
+        Stmt::Expr(Expr::Return(tail), _),
+    ] = function.block.stmts.as_slice()
+    else {
+        return None;
+    };
+    if !matches!(ty.mutability, PointerMutability::Const(_))
+        || guard.else_branch.is_some()
+        || !null_test(&guard.cond, &pointer.ident)
+        || !matches!(guard.then_branch.stmts.as_slice(),
+            [Stmt::Expr(Expr::Return(ret), _)] if ret.expr.as_deref().is_some_and(integer_literal))
+    {
+        return None;
+    }
+    fn reads(expr: &Expr, pointer: &syn::Ident) -> Option<usize> {
+        let raw = |expr: &Expr| {
+            matches!(expr, Expr::Unary(unary) if matches!(unary.op, UnOp::Deref(_))
+                && named(&unary.expr, pointer))
+        };
+        match expr {
+            expr if raw(expr) => Some(1),
+            Expr::Field(field) if matches!(&*field.base, Expr::Paren(paren) if raw(&paren.expr)) => {
+                Some(1)
+            }
+            Expr::Cast(cast) => reads(&cast.expr, pointer),
+            Expr::MethodCall(call) if call.method == "wrapping_add" && call.args.len() == 1 => {
+                Some(reads(&call.receiver, pointer)? + reads(call.args.first()?, pointer)?)
+            }
+            expr if integer_literal(expr) => Some(0),
+            _ => None,
+        }
+    }
+    let value = tail.expr.as_deref()?;
+    if reads(value, &pointer.ident)? == 0 {
+        return None;
+    }
+    let read = text_at(source, value.span())?;
+    let pointer = &pointer.ident;
+    edit_at(
+        source,
+        tail.span(),
+        format!(
+            "// SAFETY: FFI_BOUNDARY: Non-null {pointer} must be aligned and readable for the values loaded by this call.\n    return unsafe {{ {read} }}"
+        ),
+    )
+}
 
 /// Rewrites an immediate nullable scalar read to an internal Option.
 ///
@@ -119,7 +437,7 @@ fn nullable_read(function: &ItemFn, source: &str) -> Option<(usize, usize, Strin
     let start = position(source, braces.open().start())? + 1;
     let end = position(source, braces.close().start())?;
     let body = format!(
-        "\n    // SAFETY: The original C ABI requires a valid scalar for a non-null read.\n    unsafe {{ {name}.as_ref() }}.copied().unwrap_or({fallback})\n"
+        "\n    // SAFETY: FFI_BOUNDARY: A non-null {name} must point to an aligned, initialized scalar readable for this call.\n    unsafe {{ {name}.as_ref() }}.copied().unwrap_or({fallback})\n"
     );
     Some((start, end, body))
 }
@@ -203,6 +521,12 @@ pub struct SourceMetrics {
     pub raw_dereferences: usize,
     /// Explicit dereferences whose operand type is unresolved.
     pub unresolved_dereferences: usize,
+    /// Explicit unsafe blocks that were audited.
+    pub unsafe_blocks: usize,
+    /// Blocks with an Appendix D taxonomy and a one-line invariant.
+    pub justified_blocks: usize,
+    /// Unsafe functions without any explicit unsafe block.
+    pub functions_without_isolation: usize,
 }
 
 /// Scans generated Rust syntax. Unresolved types are reported separately from raw dereferences.
@@ -211,11 +535,15 @@ pub fn measure(root: &std::path::Path) -> std::io::Result<SourceMetrics> {
     use syn::visit::{self, Visit};
 
     #[derive(Default)]
-    struct Survey {
+    struct Survey<'a> {
+        source_lines: Vec<&'a str>,
         unsafe_lines: BTreeSet<usize>,
         scopes: Vec<BTreeMap<String, Option<bool>>>,
         raw: usize,
         unresolved: usize,
+        unsafe_blocks: usize,
+        justified_blocks: usize,
+        functions_without_isolation: usize,
     }
 
     fn pointer(ty: &Type) -> Option<bool> {
@@ -226,7 +554,7 @@ pub fn measure(root: &std::path::Path) -> std::io::Result<SourceMetrics> {
         }
     }
 
-    impl Survey {
+    impl Survey<'_> {
         fn operand(&self, expr: &Expr) -> Option<bool> {
             match expr {
                 Expr::Path(path) => {
@@ -247,7 +575,7 @@ pub fn measure(root: &std::path::Path) -> std::io::Result<SourceMetrics> {
         }
     }
 
-    impl<'ast> Visit<'ast> for Survey {
+    impl<'ast> Visit<'ast> for Survey<'_> {
         fn visit_item_fn(&mut self, function: &'ast ItemFn) {
             if matches!(function.sig.safety, Safety::Unsafe(_)) {
                 let span = function.span();
@@ -269,7 +597,11 @@ pub fn measure(root: &std::path::Path) -> std::io::Result<SourceMetrics> {
                 })
                 .collect();
             let containing = std::mem::replace(&mut self.scopes, vec![parameters]);
+            let before = self.unsafe_blocks;
             visit::visit_item_fn(self, function);
+            if matches!(function.sig.safety, Safety::Unsafe(_)) && self.unsafe_blocks == before {
+                self.functions_without_isolation += 1;
+            }
             self.scopes = containing;
         }
 
@@ -311,6 +643,32 @@ pub fn measure(root: &std::path::Path) -> std::io::Result<SourceMetrics> {
             let span = block.span();
             self.unsafe_lines
                 .extend(span.start().line..=span.end().line);
+            self.unsafe_blocks += 1;
+            let comment = span
+                .start()
+                .line
+                .checked_sub(2)
+                .and_then(|line| self.source_lines.get(line))
+                .and_then(|line| line.trim().strip_prefix("// SAFETY: "));
+            if let Some((reason, invariant)) = comment.and_then(|text| text.split_once(':')) {
+                let reasons = [
+                    "FFI_BOUNDARY",
+                    "POINTER_ARITHMETIC",
+                    "UNION_PUNNING",
+                    "ALIASING_UNPROVEN",
+                    "SELF_REFERENTIAL",
+                    "MMIO_VOLATILE",
+                    "INLINE_ASM",
+                    "VARARGS",
+                    "SETJMP_LONGJMP",
+                    "UNINIT_MEMORY",
+                    "PERFORMANCE_CRITICAL",
+                    "UNSUPPORTED_CONSTRUCT",
+                    "OTHER",
+                ];
+                self.justified_blocks +=
+                    usize::from(reasons.contains(&reason) && !invariant.trim().is_empty());
+            }
             visit::visit_expr_unsafe(self, block);
         }
     }
@@ -327,10 +685,16 @@ pub fn measure(root: &std::path::Path) -> std::io::Result<SourceMetrics> {
             } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
                 let text = std::fs::read_to_string(path)?;
                 let parsed = syn::parse_file(&text).map_err(std::io::Error::other)?;
-                let mut survey = Survey::default();
+                let mut survey = Survey {
+                    source_lines: text.lines().collect(),
+                    ..Survey::default()
+                };
                 survey.visit_file(&parsed);
                 counts.raw_dereferences += survey.raw;
                 counts.unresolved_dereferences += survey.unresolved;
+                counts.unsafe_blocks += survey.unsafe_blocks;
+                counts.justified_blocks += survey.justified_blocks;
+                counts.functions_without_isolation += survey.functions_without_isolation;
                 for (index, line) in text.lines().enumerate() {
                     if !line.trim().is_empty() {
                         counts.rust_lines += 1;
@@ -380,5 +744,58 @@ mod tests {
         let write =
             "unsafe fn write(p: *mut i32) -> i32 { if p.is_null() { return 0; } return *p; }";
         assert!(lift_nullable_reads(write).unwrap().is_none());
+    }
+
+    #[test]
+    fn local_nullable_read_needs_a_guard_and_the_same_local_scalar() {
+        let input = "pub unsafe extern \"C\" fn sample(mut x: u32) -> u32 {\n    \
+            let p: *const u32 = if x != 0 { &raw mut x } else { ::core::ptr::null_mut::<u32>() };\n    \
+            return if !p.is_null() { *p } else { 5 as u32 };\n}";
+        let rewrite = rewrite_at(input, 1, SourceRule::Nullable).unwrap().unwrap();
+        assert!(rewrite.contains("Option::Some(x)"));
+        assert!(rewrite.contains("unwrap_or(5 as u32)"));
+        assert!(!rewrite.contains("*p"));
+        assert!(
+            rewrite_at(
+                &input.replace("!p.is_null()", "p.is_null()"),
+                1,
+                SourceRule::Nullable
+            )
+            .unwrap()
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn immutable_table_refuses_writes_and_isolates_only_guarded_reads() {
+        let table = "pub unsafe extern \"C\" fn lookup(x: usize) -> u32 {\n    \
+            static mut VALUES: [u32; 2] = [3, 5];\n    return VALUES[x.wrapping_rem(2)];\n}";
+        let rewrite = rewrite_at(table, 1, SourceRule::ImmutableTable)
+            .unwrap()
+            .unwrap();
+        assert!(!rewrite.contains("static mut"));
+        let write = table.replace("return VALUES", "VALUES[0] = 0; return VALUES");
+        assert!(
+            rewrite_at(&write, 1, SourceRule::ImmutableTable)
+                .unwrap()
+                .is_none()
+        );
+
+        let read = "pub unsafe extern \"C\" fn read(p: *const i32) -> i32 {\n    \
+            if p.is_null() { return 0; }\n    return *p;\n}";
+        let rewrite = rewrite_at(read, 1, SourceRule::IsolateRead)
+            .unwrap()
+            .unwrap();
+        assert!(rewrite.contains("// SAFETY: FFI_BOUNDARY:"));
+        assert!(rewrite.contains("return unsafe { *p };"));
+        assert!(
+            rewrite_at(
+                &read.replace("if p.is_null() { return 0; }", ""),
+                1,
+                SourceRule::IsolateRead
+            )
+            .unwrap()
+            .is_none()
+        );
     }
 }

@@ -1,0 +1,3 @@
+[
+  {"directory": ".", "file": "ini.c", "arguments": ["clang", "-c", "ini.c"]}
+]

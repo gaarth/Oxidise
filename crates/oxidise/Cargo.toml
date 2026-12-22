@@ -23,6 +23,7 @@ oxidise-verify = { version = "0.1.0", path = "../oxidise-verify" }
 serde_json.workspace = true
 serde.workspace = true
 tempfile = "=3.27.0"
+toml = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 

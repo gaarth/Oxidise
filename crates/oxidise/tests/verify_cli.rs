@@ -1,6 +1,7 @@
-use std::fs;
+use std::fs::{self, File, FileTimes};
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -18,6 +19,8 @@ fn verify(crate_dir: &Path) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_oxidise"))
         .args(["--json", "verify", "--crate"])
         .arg(crate_dir)
+        .env("CARGO_TARGET_DIR", crate_dir.join("target"))
+        .env("CARGO_BUILD_BUILD_DIR", crate_dir.join("target"))
         .output()
         .unwrap()
 }
@@ -59,4 +62,47 @@ fn verify_fails_when_the_crate_directory_is_missing() {
     let output = verify(&missing);
     assert!(!output.status.success());
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn verification_rejects_invalid_source_even_if_cargo_has_fresh_artifacts() {
+    let crate_dir = tempfile::tempdir().unwrap();
+    let root = crate_dir.path();
+    write_crate(root, "pub fn n() -> i32 {\n    1234\n}\n");
+    let source = root.join("src/lib.rs");
+    let backdate = || {
+        File::options()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_times(FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(946_684_800)))
+            .unwrap();
+    };
+    backdate();
+    let cargo = || {
+        Command::new("cargo")
+            .args(["check", "--offline", "--target-dir"])
+            .arg(root.join("target"))
+            .current_dir(root)
+            .env("CARGO_BUILD_BUILD_DIR", root.join("target"))
+            .output()
+            .unwrap()
+    };
+    assert!(cargo().status.success());
+    fs::write(&source, "pub fn n() -> i32 {\n    \"no\"\n}\n").unwrap();
+    backdate();
+    for _ in 0..2 {
+        let outcome = verify(root);
+        assert!(!outcome.status.success());
+        let report: Value = serde_json::from_slice(&outcome.stdout).unwrap();
+        assert_eq!(report["accepted"], false);
+        assert_eq!(report["layers"][2]["layer"], "cargo-check");
+        assert_eq!(report["layers"][2]["passed"], false);
+        assert!(
+            report["layers"][2]["detail"]
+                .as_str()
+                .unwrap()
+                .contains("E0308")
+        );
+    }
 }

@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Capture standalone C and Make builds, discover LLVM and the shim, and use the active project for the core commands.
+- Apply verified source lifts to mapped functions and record each rollback and explicit unsafe justification.
+- Rebuild during verification so stale Cargo artifacts cannot approve changed Rust sources.
+- Run the pinned jsmn and inih upstream C tests against the original and translated implementations.
+
 - Capture located Clang evidence and run it through the project analysis and SQLite store.
 - Migrate captured C modules and persist mixed tests, sanitizer, differential, and layout outcomes.
 - Evaluate prepared project manifests against the direct C2Rust baseline.

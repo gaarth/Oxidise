@@ -36,3 +36,39 @@ fn project_dry_run_uses_the_compile_database_and_creates_no_output() {
     assert!(result["summary"].as_str().unwrap().contains("actual.c"));
     assert!(!output.exists());
 }
+
+#[test]
+fn standalone_init_selects_one_c_file_and_remembers_the_project() {
+    let caller = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let source = project.path().join("hello.c");
+    fs::write(&source, "int main(void) { return 0; }\n").unwrap();
+    let existing = project.path().join("compile_commands.json");
+    fs::write(&existing, "[]").unwrap();
+    let cli = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_oxidise"));
+        command.current_dir(caller.path());
+        command
+    };
+    assert!(
+        cli()
+            .args(["init", "--dry-run"])
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(!project.path().join(".oxidise").exists());
+    assert!(!caller.path().join(".oxidise").exists());
+    assert!(cli().arg("init").arg(&source).status().unwrap().success());
+    assert_eq!(fs::read_to_string(existing).unwrap(), "[]");
+    let plan = cli().arg("plan").output().unwrap();
+    assert!(plan.status.success(), "{:?}", plan.stderr);
+    assert!(String::from_utf8(plan.stdout).unwrap().contains("hello.c"));
+    let migration = cli()
+        .args(["migrate", "hello", "--level", "0", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(migration.status.success(), "{:?}", migration.stderr);
+    assert!(!caller.path().join("oxidise-migration").exists());
+}

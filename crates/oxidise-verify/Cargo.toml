@@ -9,3 +9,4 @@ description = "Verification layer runners and structured results"
 
 [dependencies]
 thiserror = { workspace = true }
+tempfile = "=3.27.0"

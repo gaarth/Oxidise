@@ -1,13 +1,37 @@
 schema = "1"
 
+[[project]]
+id = "jsmn"
+tier = "A"
+path = "jsmn"
+modules = ["jsmn.c"]
+version = "v1.1.0 (fdcef3ebf886fa210d14956d3c068a653e76a24e)"
+source = "https://github.com/zserge/jsmn/tree/fdcef3ebf886fa210d14956d3c068a653e76a24e"
+licence = "MIT"
+build_command = "make jsmn-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "inih"
+tier = "B"
+path = "inih"
+modules = ["ini.c"]
+version = "r58 (5cc5e2c24642513aaa5b19126aad42d0e4e0923e)"
+source = "https://github.com/benhoyt/inih/tree/5cc5e2c24642513aaa5b19126aad42d0e4e0923e"
+licence = "BSD-3-Clause"
+build_command = "make inih-test"
+original_test_command = "make check"
+use_rust = true
+
 [[gap]]
 tier = "A"
 required = 10
-listed = 0
-reason = "No Tier A project has a recorded licence review. Code with an unclear licence is not vendored."
+listed = 1
+reason = "Nine more projects need licence review and C/Rust test integration."
 
 [[gap]]
 tier = "B"
 required = 15
-listed = 0
-reason = "No Tier B project has a recorded licence review. Code with an unclear licence is not vendored."
+listed = 1
+reason = "Fourteen more projects need licence review and C/Rust test integration."

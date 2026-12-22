@@ -442,6 +442,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "toml",
  "tracing",
  "tracing-subscriber",
 ]
@@ -532,6 +533,7 @@ dependencies = [
 name = "oxidise-verify"
 version = "0.1.0"
 dependencies = [
+ "tempfile",
  "thiserror",
 ]
 

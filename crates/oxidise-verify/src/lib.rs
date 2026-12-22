@@ -63,8 +63,14 @@ pub struct BehaviourContract {
 /// without `-D warnings` and does not block acceptance. `-D warnings` stays the rule for
 /// the Oxidise workspace. Stops at the first required-layer failure.
 pub fn run_cargo_gates(crate_dir: &Path) -> Result<GateReport, VerifyError> {
+    // Cargo fingerprints can accept stale artifacts when source mtimes are preserved.
+    let target = tempfile::tempdir().map_err(|err| VerifyError::Tool {
+        requirement: "FR-VER-001",
+        detail: format!("creating a fresh verification target: {err}"),
+    })?;
     let mut layers = Vec::new();
-    let formatted = run_cargo(crate_dir, "rustfmt-write", &["fmt"])?;
+    let run = |layer: &str, args: &[&str]| run_cargo(crate_dir, target.path(), layer, args);
+    let formatted = run("rustfmt-write", &["fmt"])?;
     let format_failed = !formatted.passed;
     layers.push(formatted);
     if format_failed {
@@ -80,7 +86,7 @@ pub fn run_cargo_gates(crate_dir: &Path) -> Result<GateReport, VerifyError> {
         ("cargo-test", vec!["test", "--offline"]),
     ];
     for (layer, args) in required {
-        let result = run_cargo(crate_dir, layer, &args)?;
+        let result = run(layer, &args)?;
         let failed = !result.passed;
         layers.push(result);
         if failed {
@@ -90,7 +96,7 @@ pub fn run_cargo_gates(crate_dir: &Path) -> Result<GateReport, VerifyError> {
             });
         }
     }
-    layers.push(run_cargo(crate_dir, "clippy", &["clippy", "--offline"])?);
+    layers.push(run("clippy", &["clippy", "--offline"])?);
     Ok(GateReport {
         layers,
         accepted: true,
@@ -185,10 +191,17 @@ pub fn sanitizer_c(source: &Path, out_bin: &Path) -> Result<LayerResult, VerifyE
     })
 }
 
-fn run_cargo(crate_dir: &Path, layer: &str, args: &[&str]) -> Result<LayerResult, VerifyError> {
+fn run_cargo(
+    crate_dir: &Path,
+    target: &Path,
+    layer: &str,
+    args: &[&str],
+) -> Result<LayerResult, VerifyError> {
     let output = Command::new("cargo")
         .args(args)
         .current_dir(crate_dir)
+        .env("CARGO_TARGET_DIR", target)
+        .env("CARGO_BUILD_BUILD_DIR", target)
         .output()
         .map_err(|err| VerifyError::Tool {
             requirement: "FR-VER-001",

@@ -1,0 +1,3 @@
+[
+  {"directory": ".", "file": "jsmn.c", "arguments": ["clang", "-c", "jsmn.c"]}
+]

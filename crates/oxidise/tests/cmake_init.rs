@@ -4,6 +4,7 @@ use std::{fs, path::Path, process::Command};
 
 fn init(project: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_oxidise"))
+        .current_dir(project)
         .arg("init")
         .arg(project)
         .args(args)

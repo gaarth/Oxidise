@@ -10,6 +10,7 @@ use oxidise_analysis::{Evidence, analyse_bundle};
 use oxidise_ingest::{BuildSystem, detect_build_system, include_graph, load_manifest};
 use oxidise_ir::{IrBundle, codec};
 use oxidise_l0::{C2RustBackend, TranslateRequest, flag_constructs, mapping};
+use oxidise_ladder::source::{SourceRule, rewrite_at};
 use oxidise_plan::ModuleNode;
 use oxidise_report::{
     Band, BandThresholds, BuildStatus, Check, CheckStatus, DecisionRecord, EvidenceRef, Location,
@@ -40,7 +41,10 @@ impl Project {
             .is_file()
             .then(|| -> Result<_> { Ok(load_manifest(&fs::read_to_string(&manifest)?)?) })
             .transpose()?;
-        let system = detect_build_system(&root);
+        let system = previous.as_ref().map_or_else(
+            || detect_build_system(&root),
+            |manifest| manifest.build.system,
+        );
         let mut db = root.join("compile_commands.json");
         if let Some(manifest) = &previous {
             db = root.join(&manifest.build.compile_commands);
@@ -126,7 +130,13 @@ impl Project {
         let selected = modules
             .iter()
             .map(|module| {
-                let source = self.root.join(module).canonicalize()?;
+                let path = self.root.join(module);
+                let source = if path.extension().is_none() && !path.exists() {
+                    path.with_extension("c").canonicalize()
+                } else {
+                    path.canonicalize()
+                }
+                .with_context(|| format!("opening selected module {}", module.display()))?;
                 ensure!(
                     self.sources.binary_search(&source).is_ok(),
                     "no captured source for selected module {}",
@@ -247,15 +257,19 @@ impl Execution<'_> {
             Command::new(program)
                 .args(args)
                 .current_dir(directory)
+                .env("PATH", oxidise_ingest::llvm_tool_path()?)
                 .env_remove("RUSTUP_TOOLCHAIN")
                 .env("CARGO_NET_OFFLINE", "true")
                 .env("CARGO_TARGET_DIR", self.stage.join("cargo-target"))
+                .env("CARGO_BUILD_BUILD_DIR", self.stage.join("cargo-target"))
                 .output()
         }
     }
 
     fn checked(&self, program: &str, args: &[String], directory: &Path) -> Result<Vec<u8>> {
-        let output = self.run(program, args, directory)?;
+        let output = self
+            .run(program, args, directory)
+            .with_context(|| format!("running {program} in {}", directory.display()))?;
         ensure!(
             output.status.success(),
             "{program} failed ({}): {}{}",
@@ -315,6 +329,23 @@ pub(crate) fn migrate(project: &Project, options: Options<'_>) -> Result<String>
     };
     let db = stage_database(project, &execution)?;
     let bundle = scan(project, &execution, options.shim)?;
+    let binary = options.binary.or_else(|| {
+        let [source] = project.sources.as_slice() else {
+            return None;
+        };
+        let relative = source
+            .strip_prefix(&project.root)
+            .ok()?
+            .to_str()?
+            .replace('\\', "/");
+        bundle
+            .units
+            .iter()
+            .flat_map(|unit| &unit.functions)
+            .any(|function| function.name == "main" && function.location.file == relative)
+            .then(|| source.file_stem()?.to_str())
+            .flatten()
+    });
     let analysis = analyse_bundle(&bundle)?;
     let rust = artifact.join("rust");
     let backend = C2RustBackend {
@@ -336,7 +367,7 @@ pub(crate) fn migrate(project: &Project, options: Options<'_>) -> Result<String>
             execution.path(&rust),
         ];
         let mut args = args.to_vec();
-        if let Some(binary) = options.binary {
+        if let Some(binary) = binary {
             args.extend(["--binary".into(), binary.into()]);
         }
         execution.run(
@@ -377,35 +408,54 @@ pub(crate) fn migrate(project: &Project, options: Options<'_>) -> Result<String>
         use_rust: options.use_rust,
         layout: options.layout,
     };
+    let mut l1 = None;
     if build.is_ok() {
         let baseline = checks::run(project, &execution, &rust, &bundle, &requests);
-        let lifts =
-            if options.lift && checks::accept(&baseline, &requests, options.require_verification) {
-                Some(apply_lifts(&rust, || {
-                    cargo_gate(&execution, &rust)?;
-                    let results = checks::run(project, &execution, &rust, &bundle, &requests);
-                    ensure!(
-                        checks::accept(&results, &requests, options.require_verification),
-                        "a verification check rejected the candidate"
-                    );
-                    Ok(())
-                })?)
-            } else {
-                None
-            };
-        verification.checks.extend(if lifts.is_some() {
-            checks::run(project, &execution, &rust, &bundle, &requests)
+        if options.lift && checks::accept(&baseline, &requests, options.require_verification) {
+            let outcomes = apply_lifts(project, &rust, &bundle, &analysis.evidence, || {
+                cargo_gate(&execution, &rust)?;
+                let results = checks::run(project, &execution, &rust, &bundle, &requests);
+                if !checks::accept(&results, &requests, options.require_verification) {
+                    let detail: Vec<_> = results
+                        .iter()
+                        .filter(|(_, check)| {
+                            matches!(check.status, CheckStatus::Fail | CheckStatus::Incomplete)
+                        })
+                        .map(|(name, check)| format!("{name}: {}", check.detail))
+                        .collect();
+                    anyhow::bail!("verification rejected candidate: {}", detail.join("; "));
+                }
+                Ok(())
+            })?;
+            // A rejected edit may have produced a different static library before its tests failed.
+            // Rebuild the restored source before recording final verification.
+            if outcomes.iter().any(|outcome| outcome.rollback.is_some()) {
+                cargo_gate(&execution, &rust)?;
+            }
+            verification
+                .checks
+                .extend(checks::run(project, &execution, &rust, &bundle, &requests));
+            let rolled_back = outcomes
+                .iter()
+                .filter(|outcome| outcome.rollback.is_some())
+                .count();
+            let attempted = outcomes.len();
+            verification.checks.insert("l1".into(), Check {
+                status: CheckStatus::Pass,
+                detail: format!("{attempted} attempted, {} applied, {rolled_back} rolled back. Box/Vec and slices have no verified source emitter.", attempted - rolled_back),
+            });
+            l1 = Some(outcomes);
         } else {
-            baseline
-        });
-        if let Some(detail) = lifts {
-            verification.checks.insert(
-                "l1".into(),
-                Check {
-                    status: CheckStatus::NotApplicable,
-                    detail,
-                },
-            );
+            verification.checks.extend(baseline);
+            if options.lift {
+                verification.checks.insert(
+                    "l1".into(),
+                    Check {
+                        status: CheckStatus::NotRun,
+                        detail: "L0 did not pass the selected verification checks".into(),
+                    },
+                );
+            }
         }
     } else {
         verification
@@ -418,13 +468,23 @@ pub(crate) fn migrate(project: &Project, options: Options<'_>) -> Result<String>
                 status: CheckStatus::NotApplicable,
                 detail: "no unsafe blocks or functions were found in the generated modules".into(),
             },
-            Ok(metrics) => Check {
-                status: CheckStatus::Incomplete,
-                detail: format!(
-                    "{} of {} generated source lines are in unsafe functions or blocks; per-site justifications still require review",
-                    metrics.unsafe_lines, metrics.rust_lines
-                ),
-            },
+            Ok(metrics) => {
+                let complete = metrics.unsafe_blocks == metrics.justified_blocks
+                    && metrics.functions_without_isolation == 0;
+                Check {
+                    status: if complete {
+                        CheckStatus::Pass
+                    } else {
+                        CheckStatus::Incomplete
+                    },
+                    detail: format!(
+                        "{}/{} explicit unsafe blocks have a taxonomy reason and invariant; {} unsafe functions have no explicit block",
+                        metrics.justified_blocks,
+                        metrics.unsafe_blocks,
+                        metrics.functions_without_isolation
+                    ),
+                }
+            }
             Err(error) => Check {
                 status: CheckStatus::NotRun,
                 detail: error.to_string(),
@@ -451,9 +511,11 @@ pub(crate) fn migrate(project: &Project, options: Options<'_>) -> Result<String>
         artifact.join("result.json"),
         serde_json::to_vec_pretty(&json!({
             "project": project.root,
+            "modules": project.sources.iter().map(|source| source.strip_prefix(&project.root)).collect::<std::result::Result<Vec<_>, _>>()?,
             "mapped_functions": mapped_functions,
             "functions": records.len(),
             "records": records,
+            "l1": l1,
             "accepted": accepted,
             "verification": verification,
         }))?,
@@ -539,55 +601,83 @@ fn cargo_gate(execution: &Execution<'_>, rust: &Path) -> Result<()> {
         &["fmt".into(), "--all".into(), "--check".into()],
         rust,
     )?;
+    execution.checked("cargo", &["clean".into(), "--offline".into()], rust)?;
     for subcommand in ["check", "build", "test"] {
         execution.checked("cargo", &[subcommand.into(), "--offline".into()], rust)?;
     }
     Ok(())
 }
 
-fn apply_lifts(rust: &Path, gate: impl FnOnce() -> Result<()>) -> Result<String> {
-    let mut edits = Vec::new();
-    let mut pending = vec![rust.join("src")];
-    while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(directory)? {
-            let entry = entry?;
-            let kind = entry.file_type()?;
-            let path = entry.path();
-            if kind.is_dir() {
-                pending.push(path);
-            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
-                let original = fs::read_to_string(&path)?;
-                let nullable = oxidise_ladder::source::lift_nullable_reads(&original)
-                    .with_context(|| format!("parsing generated source {}", path.display()))?;
-                let rewritten = match nullable {
-                    Some(rewritten) => Some(rewritten),
-                    None => oxidise_ladder::source::isolate_implicit_unsafe(&original)?,
-                };
-                if let Some(rewritten) = rewritten {
-                    edits.push((path, original, rewritten));
-                }
+#[derive(serde::Serialize)]
+struct LiftOutcome {
+    rule: &'static str,
+    function: String,
+    rollback: Option<String>,
+}
+
+fn apply_lifts(
+    project: &Project,
+    rust: &Path,
+    bundle: &IrBundle,
+    evidence: &[Evidence],
+    gate: impl Fn() -> Result<()>,
+) -> Result<Vec<LiftOutcome>> {
+    let guarded: BTreeSet<_> = evidence
+        .iter()
+        .filter(|fact| {
+            fact.requirement == "FR-ANA-004"
+                && fact.tier == oxidise_analysis::EvidenceTier::Heuristic
+        })
+        .map(|fact| fact.function_id.as_str())
+        .collect();
+    let mut outcomes = Vec::new();
+    let mut seen = BTreeSet::new();
+    for function in bundle.units.iter().flat_map(|unit| &unit.functions) {
+        if !seen.insert(&function.id) {
+            continue;
+        }
+        let source = project.root.join(&function.location.file);
+        for (rule, name) in [
+            (SourceRule::Nullable, "FR-L1-003 option"),
+            (SourceRule::ImmutableTable, "immutable lookup table"),
+            (SourceRule::SafeSignature, "remove redundant unsafe"),
+            (SourceRule::IsolateRead, "FR-L1-103 unsafe isolation"),
+        ] {
+            if matches!(rule, SourceRule::Nullable) && !guarded.contains(function.id.as_str()) {
+                continue;
+            }
+            let Some((path, line)) =
+                mapping::declaration(rust, &source, &function.name, function.location.line)
+            else {
+                break;
+            };
+            let path = rust.join(path);
+            let original = fs::read_to_string(&path)?;
+            if let Some(rewritten) = rewrite_at(&original, line, rule)? {
+                outcomes.push(LiftOutcome {
+                    rule: name,
+                    function: format!("{}:{}", function.location.file, function.location.line),
+                    rollback: verify_edit(&path, &original, &rewritten, &gate)?,
+                });
             }
         }
     }
-    if edits.is_empty() {
-        return Ok("No source lifts matched the generated Rust.".into());
-    }
-    for (path, _, rewritten) in &edits {
-        fs::write(path, rewritten)?;
-    }
+    Ok(outcomes)
+}
+
+fn verify_edit(
+    path: &Path,
+    original: &str,
+    rewritten: &str,
+    gate: impl FnOnce() -> Result<()>,
+) -> Result<Option<String>> {
+    fs::write(path, rewritten)?;
     if let Err(error) = gate() {
-        for (path, original, _) in &edits {
-            fs::write(path, original)
-                .with_context(|| format!("FR-L1-100: restoring {}", path.display()))?;
-        }
-        return Ok(format!(
-            "FR-L1-100: rolled back source lifts after {error:#}"
-        ));
+        fs::write(path, original)
+            .with_context(|| format!("FR-L1-100: restoring {}", path.display()))?;
+        return Ok(Some(format!("{error:#}")));
     }
-    Ok(format!(
-        "Kept explicit unsafe isolation or nullable scalar lifts in {} Rust files after Cargo check, build, and test.",
-        edits.len()
-    ))
+    Ok(None)
 }
 
 fn replace_paths(value: &mut Value, from: &str, to: &str) {
@@ -856,12 +946,12 @@ mod tests {
         let module = output.path().join("src/lib.rs");
         let original = "unsafe fn read(p: *const i32) -> i32 { *p }";
         fs::write(&module, original).unwrap();
-        let status = apply_lifts(output.path(), || {
+        let rejection = verify_edit(&module, original, "fn changed() {}", || {
             assert_ne!(fs::read_to_string(&module).unwrap(), original);
             Err(anyhow::anyhow!("test rejected the candidate"))
         })
         .unwrap();
-        assert!(status.contains("rolled back"));
+        assert_eq!(rejection.as_deref(), Some("test rejected the candidate"));
         assert_eq!(fs::read_to_string(module).unwrap(), original);
     }
 }

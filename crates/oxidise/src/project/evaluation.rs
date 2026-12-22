@@ -40,6 +40,12 @@ struct Entry {
     use_rust: bool,
 }
 
+#[derive(Deserialize)]
+struct Corpus {
+    schema: String,
+    project: Vec<Entry>,
+}
+
 #[derive(Default, Serialize)]
 struct Rate {
     passed: usize,
@@ -75,6 +81,9 @@ struct Score {
     wrapped_raw_dereferences: usize,
     direct_raw_dereferences: usize,
     raw_measurement_unavailable: usize,
+    l1_attempted: usize,
+    l1_applied: usize,
+    l1_rolled_back: usize,
 }
 
 pub(crate) fn run(
@@ -94,7 +103,17 @@ pub(crate) fn run(
         "evaluation sandboxing requires Linux"
     );
     let manifest = manifest.canonicalize()?;
-    let entries: Vec<Entry> = serde_json::from_slice(&fs::read(&manifest)?)?;
+    let entries: Vec<Entry> = if manifest.extension().is_some_and(|ext| ext == "toml") {
+        let corpus: Corpus = toml::from_str(&fs::read_to_string(&manifest)?)?;
+        ensure!(
+            corpus.schema == "1",
+            "unsupported benchmark corpus schema {}",
+            corpus.schema
+        );
+        corpus.project
+    } else {
+        serde_json::from_slice(&fs::read(&manifest)?)?
+    };
     let parent = manifest
         .parent()
         .context("manifest must have a parent directory")?;
@@ -201,6 +220,15 @@ fn evaluate(
     let (built, mapped) = if let Some(result) = &result {
         let built = result["verification"]["build"] == "pass";
         score.compile.add(Some(built));
+        if let Some(outcomes) = result["l1"].as_array() {
+            let rolled_back = outcomes
+                .iter()
+                .filter(|outcome| outcome["rollback"].is_string())
+                .count();
+            score.l1_attempted += outcomes.len();
+            score.l1_applied += outcomes.len() - rolled_back;
+            score.l1_rolled_back += rolled_back;
+        }
         let counts = result["mapped_functions"]
             .as_u64()
             .zip(result["functions"].as_u64());
