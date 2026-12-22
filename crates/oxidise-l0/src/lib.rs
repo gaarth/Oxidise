@@ -116,6 +116,64 @@ fn transpile_command(program: &Path, request: &TranslateRequest) -> Command {
     command
 }
 
+fn artifact_error(path: &Path, detail: impl ToString) -> L0Error {
+    L0Error::Artifacts {
+        path: path.to_path_buf(),
+        detail: detail.to_string(),
+    }
+}
+
+fn check_output_directory(path: &Path) -> std::io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => {
+            if fs::read_dir(path)?.next().transpose()?.is_none() {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("output directory must be empty"))
+            }
+        }
+        Ok(_) => Err(std::io::Error::other(
+            "output path must be a real directory",
+        )),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+fn has_rust_source(root: &Path) -> std::io::Result<bool> {
+    let mut directories = vec![root.to_path_buf()];
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if kind.is_dir() {
+                directories.push(entry.path());
+            } else if kind.is_file()
+                && entry.path().extension().is_some_and(|ext| ext == "rs")
+                && entry.metadata()?.len() > 0
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn validate_artifacts(root: &Path) -> std::io::Result<()> {
+    if !fs::symlink_metadata(root)?.is_dir() {
+        return Err(std::io::Error::other(
+            "output path must be a real directory",
+        ));
+    }
+    let manifest = fs::symlink_metadata(root.join("Cargo.toml"))?;
+    if !manifest.is_file() || manifest.len() == 0 || !has_rust_source(root)? {
+        return Err(std::io::Error::other(
+            "expected a generated Cargo.toml and a nonempty Rust source",
+        ));
+    }
+    Ok(())
+}
+
 impl L0Engine for C2RustBackend {
     fn translate(&self, request: &TranslateRequest) -> Result<EngineOutput, L0Error> {
         if let Some(path) = request.sources.iter().find(|path| is_cpp(path)) {
@@ -128,6 +186,8 @@ impl L0Engine for C2RustBackend {
             let text = fs::read_to_string(source).unwrap_or_default();
             flagged.extend(flag_constructs(&text));
         }
+        check_output_directory(&request.out_dir)
+            .map_err(|err| artifact_error(&request.out_dir, err))?;
         let output = transpile_command(&self.program, request)
             .output()
             .map_err(|err| L0Error::Spawn {
@@ -138,16 +198,9 @@ impl L0Engine for C2RustBackend {
                 code: output.status.code().unwrap_or(-1),
             });
         }
-        let mut items = Vec::new();
-        if request.out_dir.is_dir() {
-            for source in &request.sources {
-                let name = source
-                    .file_stem()
-                    .and_then(|stem| stem.to_str())
-                    .unwrap_or("item");
-                items.push(map_location(name, "1:1", source, &request.project_root));
-            }
-        }
+        validate_artifacts(&request.out_dir)
+            .map_err(|err| artifact_error(&request.out_dir, err))?;
+        let items = Vec::new();
         Ok(EngineOutput { items, flagged })
     }
 }
@@ -328,6 +381,50 @@ mod tests {
         .translate(&request(&root, &source))
         .unwrap_err();
         assert!(err.to_string().contains(C2RUST_COMMIT));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pinned_backend_rejects_empty_and_stale_artifacts() {
+        let Some(program) = std::env::var_os("OXIDISE_TEST_C2RUST") else {
+            return;
+        };
+        let root =
+            std::env::temp_dir().join(format!("oxidise-l0-artifacts-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let source = root.join("probe.c");
+        fs::write(&source, "int probe(void) { return 42; }").unwrap();
+        let mut request = request(&root, &source);
+        let backend = C2RustBackend {
+            program: program.into(),
+        };
+
+        fs::write(&request.compile_commands, "[]").unwrap();
+        assert!(matches!(
+            backend.translate(&request),
+            Err(L0Error::Artifacts { .. })
+        ));
+
+        fs::write(
+            &request.compile_commands,
+            format!(
+                r#"[{{"directory":"{}","file":"probe.c","arguments":["cc","-c","probe.c"]}}]"#,
+                root.display()
+            ),
+        )
+        .unwrap();
+        request.out_dir = root.join("fresh");
+        let translated = backend.translate(&request).unwrap();
+        assert!(translated.items.is_empty());
+        assert!(request.out_dir.join("Cargo.toml").is_file());
+
+        fs::write(&request.compile_commands, "[]").unwrap();
+        assert!(matches!(
+            backend.translate(&request),
+            Err(L0Error::Artifacts { .. })
+        ));
+        assert!(request.out_dir.join("Cargo.toml").is_file());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
