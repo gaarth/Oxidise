@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Generate a compilation database when initializing a CMake project without one.
 - Show review actions, evidence, locations, and build outcomes in human reports.
 - Render a stored Decision Record from `oxidise report --record`.
 - Run the cargo build gates from `oxidise verify --crate`.

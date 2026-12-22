@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use oxidise_ingest::{BuildSystem, init_project, manifest_hash, write_manifest};
+use oxidise_ingest::{
+    BuildSystem, detect_build_system, init_cmake_project, init_project, manifest_hash,
+    write_manifest,
+};
 use oxidise_l0::{C2RUST_COMMIT, C2RustBackend, L0Engine, cargo_check_layout};
 use oxidise_ladder::{apply_box_vec, apply_transactional};
 use oxidise_plan::{ModuleNode, plan};
@@ -25,7 +28,15 @@ pub struct InitOutput {
 
 /// Captures a project. `--dry-run` returns the hash and writes nothing.
 pub fn init(root: &Path, container: bool, dry_run: bool) -> Result<InitOutput> {
-    let manifest = init_project(root, container).context("FR-ING-010")?;
+    let manifest = if !dry_run
+        && !root.join("compile_commands.json").is_file()
+        && detect_build_system(root) == BuildSystem::Cmake
+    {
+        init_cmake_project(root, container)
+    } else {
+        init_project(root, container)
+    }
+    .context("FR-ING-010")?;
     let hash = manifest_hash(&manifest)?;
     write_manifest(root, &manifest, dry_run)?;
     Ok(InitOutput {
