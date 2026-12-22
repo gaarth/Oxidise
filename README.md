@@ -1,6 +1,6 @@
 # Oxidise
 
-Oxidise translates C to Rust with pinned C2Rust and can apply verified L1 rewrites.
+Oxidise translates C to Rust with pinned C2Rust and can apply L1 rewrites that pass local checks.
 
 ## Quick start
 
@@ -63,8 +63,15 @@ local toolchain image to sandbox analysis and migration.
 
 ## Checks and benchmarks
 
-From the checkout, run `oxidise bench` to compare the release corpus with direct
-C2Rust. The paired CMake/Make smoke and the ten-case SP-09 pilot are separate runs
+From the checkout, fetch the pinned sources and run the corpus against direct C2Rust.
+
+```sh
+python3 benchmarks/corpus/prepare.py
+oxidise bench --tier A,B
+```
+
+Preparation needs Git and Python 3.12 or later. The benchmark uses the prepared
+sources and runs offline. The paired CMake/Make smoke and the ten-case SP-09 pilot are separate runs
 in [benchmarks](benchmarks/sp09/README.md).
 
 C2Rust is pinned to tag `v0.22.1`, commit `e9ccd715597f7d63e8635629f4450e040a230118`.

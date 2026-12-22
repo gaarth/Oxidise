@@ -1,0 +1,15 @@
+{
+  "headers": [
+    "bn.h"
+  ],
+  "types": [
+    {
+      "id": "bn",
+      "c_type": "struct bn",
+      "rust_type": "rust::src::bn::bn",
+      "fields": [
+        "array"
+      ]
+    }
+  ]
+}

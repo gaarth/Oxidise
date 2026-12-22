@@ -8,7 +8,7 @@ use oxidise_report::{Check, CheckStatus};
 
 use super::{Execution, Probe, Project, paired_gate};
 
-mod layout;
+pub(super) mod layout;
 
 const NAMES: [&str; 5] = [
     "original_c_tests",

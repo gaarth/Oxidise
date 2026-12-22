@@ -24,14 +24,412 @@ build_command = "make inih-test"
 original_test_command = "make check"
 use_rust = true
 
-[[gap]]
+[[project]]
+id = "json.h"
 tier = "A"
-required = 10
-listed = 1
-reason = "Nine more projects need licence review and C/Rust test integration."
+path = "prepared/json.h"
+modules = ["adapter.c"]
+version = "6eb35a0fe42dbb3cce122d28a2b1a0641dd7a897"
+source = "https://github.com/sheredom/json.h/tree/6eb35a0fe42dbb3cce122d28a2b1a0641dd7a897"
+licence = "Unlicense"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
 
-[[gap]]
+[[project]]
+id = "tinyexpr"
+tier = "A"
+path = "prepared/tinyexpr"
+modules = ["tinyexpr.c"]
+version = "ba2e32bbcc2d1e644a7e132d24c2f542821cabe0"
+source = "https://github.com/codeplea/tinyexpr/tree/ba2e32bbcc2d1e644a7e132d24c2f542821cabe0"
+licence = "Zlib"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "tiny-bignum-c"
+tier = "A"
+path = "prepared/tiny-bignum-c"
+modules = ["bn.c"]
+version = "2ffac69817adbe08930befd9375d31658a8311a4"
+source = "https://github.com/kokke/tiny-bignum-c/tree/2ffac69817adbe08930befd9375d31658a8311a4"
+licence = "Unlicense"
+build_command = "make corpus-test"
+original_test_command = "make check"
+layout = "layout.json"
+use_rust = true
+
+[[project]]
+id = "tiny-regex-c"
+tier = "A"
+path = "prepared/tiny-regex-c"
+modules = ["re.c"]
+version = "f2632c6d9ed25272987471cdb8b70395c2460bdb"
+source = "https://github.com/kokke/tiny-regex-c/tree/f2632c6d9ed25272987471cdb8b70395c2460bdb"
+licence = "Unlicense"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "cJSON"
+tier = "A"
+path = "prepared/cJSON"
+modules = ["cJSON.c"]
+version = "6d9f2443ab071f86e5d9b43025a40929ec41c46c"
+source = "https://github.com/davegamble/cJSON/tree/6d9f2443ab071f86e5d9b43025a40929ec41c46c"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+layout = "layout.json"
+use_rust = true
+
+[[project]]
+id = "vec"
+tier = "A"
+path = "prepared/vec"
+modules = ["src/vec.c"]
+version = "20e84224ceb29a8f76d2b9d0ccfc547258a14ec5"
+source = "https://github.com/rxi/vec/tree/20e84224ceb29a8f76d2b9d0ccfc547258a14ec5"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "map"
+tier = "A"
+path = "prepared/map"
+modules = ["src/map.c"]
+version = "d6c355fcfb35e5bf71905c0c28ccee34694b4a95"
+source = "https://github.com/rxi/map/tree/d6c355fcfb35e5bf71905c0c28ccee34694b4a95"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+layout = "layout.json"
+use_rust = true
+
+[[project]]
+id = "log.c"
+tier = "A"
+path = "prepared/log.c"
+modules = ["src/log.c"]
+version = "f9ea34994bd58ed342d2245cd4110bb5c6790153"
+source = "https://github.com/rxi/log.c/tree/f9ea34994bd58ed342d2245cd4110bb5c6790153"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "utf8.h"
+tier = "A"
+path = "prepared/utf8.h"
+modules = ["adapter.c"]
+version = "470c80dabf32bbb92ec98aa8efe423f72c2d877e"
+source = "https://github.com/sheredom/utf8.h/tree/470c80dabf32bbb92ec98aa8efe423f72c2d877e"
+licence = "Unlicense"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "miniz"
 tier = "B"
-required = 15
-listed = 1
-reason = "Fourteen more projects need licence review and C/Rust test integration."
+path = "prepared/miniz"
+modules = ["miniz.c", "miniz_tdef.c", "miniz_tinfl.c"]
+version = "347653fb1b4dec254f71cebe3b6ca40fdaeab458"
+source = "https://github.com/richgel999/miniz/tree/347653fb1b4dec254f71cebe3b6ca40fdaeab458"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "libdeflate"
+tier = "B"
+path = "prepared/libdeflate"
+modules = ["lib/adler32.c", "lib/crc32.c"]
+version = "01c8a30f8263d01ba628f8a095a4e18b7895d5b9"
+source = "https://github.com/ebiggers/libdeflate/tree/01c8a30f8263d01ba628f8a095a4e18b7895d5b9"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "lz4"
+tier = "B"
+path = "prepared/lz4"
+modules = ["lib/lz4.c"]
+version = "401e54b2d456bb3f65907fec80fc9e7ab5ee5f6a"
+source = "https://github.com/lz4/lz4/tree/401e54b2d456bb3f65907fec80fc9e7ab5ee5f6a"
+licence = "BSD-2-Clause"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "libyaml"
+tier = "B"
+path = "prepared/libyaml"
+modules = ["src/api.c"]
+version = "1ebd83d894d4fc476a23977e85a2164c28aadf6b"
+source = "https://github.com/yaml/libyaml/tree/1ebd83d894d4fc476a23977e85a2164c28aadf6b"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "tomlc99"
+tier = "B"
+path = "prepared/tomlc99"
+modules = ["toml.c"]
+version = "62ce93ceb713dc49909d0fef1411f9d37bef83f2"
+source = "https://github.com/cktan/tomlc99/tree/62ce93ceb713dc49909d0fef1411f9d37bef83f2"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "http-parser"
+tier = "B"
+path = "prepared/http-parser"
+modules = ["http_parser.c"]
+version = "ec8b5ee63f0e51191ea43bb0c6eac7bfbff3141d"
+source = "https://github.com/nodejs/http-parser/tree/ec8b5ee63f0e51191ea43bb0c6eac7bfbff3141d"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+layout = "layout.json"
+use_rust = true
+
+[[project]]
+id = "uriparser"
+tier = "B"
+path = "prepared/uriparser"
+modules = ["src/UriEscape.c", "src/UriCommon.c"]
+version = "f800a8f7ff8703bd9bc311c71b8054978cf07cd2"
+source = "https://github.com/uriparser/uriparser/tree/f800a8f7ff8703bd9bc311c71b8054978cf07cd2"
+licence = "BSD-3-Clause"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "sds"
+tier = "B"
+path = "prepared/sds"
+modules = ["sds.c"]
+version = "5347739b1581fcba74fd5cab1fc21d2aef317d71"
+source = "https://github.com/antirez/sds/tree/5347739b1581fcba74fd5cab1fc21d2aef317d71"
+licence = "BSD-2-Clause"
+build_command = "make corpus-test"
+original_test_command = "make check"
+layout = "layout.json"
+use_rust = true
+
+[[project]]
+id = "uthash"
+tier = "B"
+path = "prepared/uthash"
+modules = ["adapter.c"]
+version = "a49bed0b4abb7dff16c73906dcdc8a9718d582d2"
+source = "https://github.com/troydhanson/uthash/tree/a49bed0b4abb7dff16c73906dcdc8a9718d582d2"
+licence = "BSD-1-Clause"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "hashmap.c"
+tier = "B"
+path = "prepared/hashmap.c"
+modules = ["hashmap.c"]
+version = "ad4dfbc9e13ba3beb8863b9cbd511f0f7e517723"
+source = "https://github.com/tidwall/hashmap.c/tree/ad4dfbc9e13ba3beb8863b9cbd511f0f7e517723"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "klib"
+tier = "B"
+path = "prepared/klib"
+modules = ["kstring.c"]
+version = "97a0fcb790b43b9e5da8994f4671021fec036f19"
+source = "https://github.com/attractivechaos/klib/tree/97a0fcb790b43b9e5da8994f4671021fec036f19"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+layout = "layout.json"
+use_rust = true
+
+[[project]]
+id = "microui"
+tier = "B"
+path = "prepared/microui"
+modules = ["src/microui.c"]
+version = "0850aba860959c3e75fb3e97120ca92957f9d057"
+source = "https://github.com/rxi/microui/tree/0850aba860959c3e75fb3e97120ca92957f9d057"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "zlib"
+tier = "B"
+path = "prepared/zlib"
+modules = ["adler32.c", "crc32.c"]
+version = "3a4e51569cbdf19726935cd308e69d395d051935"
+source = "https://github.com/madler/zlib/tree/3a4e51569cbdf19726935cd308e69d395d051935"
+licence = "Zlib"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[[project]]
+id = "parson"
+tier = "B"
+path = "prepared/parson"
+modules = ["parson.c"]
+version = "ec53fb6528b45811df9db0db22cab96a94a96a11"
+source = "https://github.com/kgabis/parson/tree/ec53fb6528b45811df9db0db22cab96a94a96a11"
+licence = "MIT"
+build_command = "make corpus-test"
+original_test_command = "make check"
+use_rust = true
+
+[recipe."json.h"]
+files = ["LICENSE", "json.h"]
+tests = ["probe.c"]
+
+[recipe."tinyexpr"]
+files = ["LICENSE", "tinyexpr.c", "tinyexpr.h", "smoke.c", "minctest.h"]
+tests = ["smoke.c"]
+
+[recipe."tiny-bignum-c"]
+files = ["LICENSE", "bn.c", "bn.h", "tests/hand_picked.c"]
+tests = ["tests/hand_picked.c"]
+flags = ["-I."]
+
+[recipe."tiny-regex-c"]
+files = ["LICENSE", "re.c", "re.h", "tests/test1.c"]
+tests = ["tests/test1.c"]
+flags = ["-I."]
+
+[recipe."cJSON"]
+files = ["LICENSE", "cJSON.c", "cJSON.h"]
+tests = ["probe.c"]
+
+[recipe."vec"]
+files = ["LICENSE", "src/vec.c", "src/vec.h", "test/test_vec.c"]
+tests = ["test/test_vec.c"]
+flags = ["-Isrc"]
+
+[recipe."map"]
+files = ["LICENSE", "src/map.c", "src/map.h"]
+tests = ["probe.c"]
+flags = ["-Isrc"]
+
+[recipe."log.c"]
+files = ["LICENSE", "src/log.c", "src/log.h"]
+tests = ["probe.c"]
+flags = ["-Isrc"]
+
+[recipe."utf8.h"]
+files = ["LICENSE", "utf8.h"]
+tests = ["probe.c"]
+
+[recipe."miniz"]
+files = ["LICENSE", "miniz.c", "miniz_tdef.c", "miniz_tinfl.c", "miniz.h", "miniz_common.h", "miniz_tdef.h", "miniz_tinfl.h", "miniz_zip.h"]
+tests = ["probe.c"]
+flags = ["-DMINIZ_NO_ARCHIVE_APIS"]
+
+[recipe."libdeflate"]
+files = ["COPYING", "common_defs.h", "libdeflate.h", "lib"]
+tests = ["probe.c"]
+flags = ["-I."]
+support = ["lib/x86/cpu_features.c"]
+
+[recipe."lz4"]
+files = ["lib/LICENSE", "lib/lz4.c", "lib/lz4.h", "examples/simple_buffer.c"]
+tests = ["examples/simple_buffer.c"]
+flags = ["-Ilib"]
+
+[recipe."libyaml"]
+files = ["License", "include", "src", "tests/test-nesting.c"]
+tests = ["tests/test-nesting.c"]
+flags = ["-Iinclude", "-DYAML_VERSION_MAJOR=0", "-DYAML_VERSION_MINOR=2", "-DYAML_VERSION_PATCH=7", "-DYAML_VERSION_STRING=\"0.2.7\""]
+support = ["src/reader.c", "src/scanner.c", "src/parser.c", "src/loader.c", "src/writer.c", "src/emitter.c", "src/dumper.c"]
+
+[recipe."tomlc99"]
+files = ["LICENSE", "toml.c", "toml.h"]
+tests = ["probe.c"]
+
+[recipe."http-parser"]
+files = ["LICENSE-MIT", "http_parser.c", "http_parser.h", "test.c"]
+tests = ["test.c"]
+
+[recipe."uriparser"]
+files = ["COPYING.BSD-3-Clause", "src/UriEscape.c", "src/UriCommon.c", "include", "src/UriCommon.h", "src/UriSets.h"]
+tests = ["probe.c"]
+flags = ["-Iinclude", "-DURI_NO_UNICODE"]
+
+[recipe."sds"]
+files = ["LICENSE", "sds.c", "sds.h", "sdsalloc.h"]
+tests = ["probe.c"]
+
+[recipe."uthash"]
+files = ["LICENSE", "src/uthash.h"]
+tests = ["probe.c"]
+
+[recipe."hashmap.c"]
+files = ["LICENSE", "hashmap.c", "hashmap.h"]
+tests = ["probe.c"]
+
+[recipe."klib"]
+files = ["LICENSE.txt", "kstring.c", "kstring.h", "test/kstring_test.c"]
+tests = ["test/kstring_test.c"]
+flags = ["-I."]
+
+[recipe."microui"]
+files = ["LICENSE", "src/microui.c", "src/microui.h"]
+tests = ["probe.c"]
+flags = ["-Isrc"]
+
+[recipe."zlib"]
+files = ["LICENSE", "adler32.c", "crc32.c", "zutil.h", "zlib.h", "zconf.h", "crc32.h"]
+tests = ["probe.c"]
+
+[recipe."parson"]
+files = ["LICENSE", "parson.c", "parson.h", "tests.c", "tests"]
+tests = ["tests.c"]
+flags = ["-DTESTS_MAIN"]
+run = "cd \"$(OXIDISE_SOURCE)\" && \"$(abspath corpus-test)\" > \"$(abspath test-output.txt)\" && grep -Fx \"Tests failed: 0\" \"$(abspath test-output.txt)\""
+
+[[skipped]]
+candidate = "kokke/tiny-AES-c"
+reason = "Cryptographic implementations and their dedicated test vectors are outside this corpus selection."
+
+[[skipped]]
+candidate = "B-Con/crypto-algorithms"
+reason = "Cryptographic implementations are outside this corpus selection."
+
+[[skipped]]
+candidate = "aklomp/base64"
+reason = "Architecture-specific variants would need separate baseline and build-matrix review."
+
+[[skipped]]
+candidate = "cesanta/frozen"
+reason = "JSON coverage is supplied by jsmn, json.h, cJSON, and Parson."
+
+[[skipped]]
+candidate = "uriparser upstream test suite"
+reason = "The upstream suite is LGPL-2.1-or-later. The selected BSD-3-Clause ANSI escaping module uses a local C regression test."

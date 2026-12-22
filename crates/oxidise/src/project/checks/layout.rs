@@ -28,7 +28,7 @@ struct Item {
     fields: Vec<String>,
 }
 
-pub(super) fn measure(
+pub(in crate::project) fn measure(
     project: &Project,
     execution: &Execution<'_>,
     rust: &Path,
@@ -44,6 +44,7 @@ pub(super) fn measure(
             "the ABI inventory has no type observations",
         ));
     }
+    let mut uncovered = BTreeSet::new();
     for record in bundle.units.iter().flat_map(|unit| &unit.structs) {
         let covered = inventory.types.iter().any(|item| {
             item.id == record.name
@@ -59,12 +60,9 @@ pub(super) fn measure(
                         .collect()
         });
         if !covered {
-            return Ok(check(
-                CheckStatus::Incomplete,
-                &format!(
-                    "no complete ABI inventory entry for {} at {}:{}",
-                    record.name, record.location.file, record.location.line
-                ),
+            uncovered.insert(format!(
+                "{} at {}:{}",
+                record.name, record.location.file, record.location.line
             ));
         }
     }
@@ -179,18 +177,21 @@ pub(super) fn measure(
         .iter()
         .map(|item| json!({"id": item.id, "fields": item.fields}))
         .collect();
-    let (report, accepted) = crate::layout_cli::compare(json!({
+    let (mut report, accepted) = crate::layout_cli::compare(json!({
         "target": target, "expected": expected,
         "c": {"target": target, "types": observations(&c_values, &inventory.types)?},
         "rust": {"target": target, "types": observations(&rust_values?, &inventory.types)?},
     }))?;
-    let status = if accepted {
+    let status = if accepted && uncovered.is_empty() {
         CheckStatus::Pass
-    } else if report["outcome"] == "incomplete" {
+    } else if accepted || report["outcome"] == "incomplete" {
         CheckStatus::Incomplete
     } else {
         CheckStatus::Fail
     };
+    if !uncovered.is_empty() {
+        report["uncovered"] = json!(uncovered);
+    }
     Ok(check(status, &report.to_string()))
 }
 

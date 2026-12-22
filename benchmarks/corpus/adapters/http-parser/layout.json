@@ -1,0 +1,17 @@
+{
+  "headers": [
+    "http_parser.h"
+  ],
+  "types": [
+    {
+      "id": "http_parser_url",
+      "c_type": "struct http_parser_url",
+      "rust_type": "rust::src::http_parser::http_parser_url",
+      "fields": [
+        "field_set",
+        "port",
+        "field_data"
+      ]
+    }
+  ]
+}

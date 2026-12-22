@@ -1,0 +1,26 @@
+{
+  "headers": [
+    "src/map.h"
+  ],
+  "types": [
+    {
+      "id": "map_base_t",
+      "c_type": "map_base_t",
+      "rust_type": "rust::src::map::map_base_t",
+      "fields": [
+        "buckets",
+        "nbuckets",
+        "nnodes"
+      ]
+    },
+    {
+      "id": "map_iter_t",
+      "c_type": "map_iter_t",
+      "rust_type": "rust::src::map::map_iter_t",
+      "fields": [
+        "bucketidx",
+        "node"
+      ]
+    }
+  ]
+}

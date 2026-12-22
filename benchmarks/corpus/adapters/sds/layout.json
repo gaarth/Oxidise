@@ -1,0 +1,47 @@
+{
+  "headers": [
+    "sds.h"
+  ],
+  "types": [
+    {
+      "id": "sdshdr8",
+      "c_type": "struct sdshdr8",
+      "rust_type": "rust::src::sds::sdshdr8",
+      "fields": [
+        "len",
+        "alloc",
+        "flags"
+      ]
+    },
+    {
+      "id": "sdshdr16",
+      "c_type": "struct sdshdr16",
+      "rust_type": "rust::src::sds::sdshdr16",
+      "fields": [
+        "len",
+        "alloc",
+        "flags"
+      ]
+    },
+    {
+      "id": "sdshdr32",
+      "c_type": "struct sdshdr32",
+      "rust_type": "rust::src::sds::sdshdr32",
+      "fields": [
+        "len",
+        "alloc",
+        "flags"
+      ]
+    },
+    {
+      "id": "sdshdr64",
+      "c_type": "struct sdshdr64",
+      "rust_type": "rust::src::sds::sdshdr64",
+      "fields": [
+        "len",
+        "alloc",
+        "flags"
+      ]
+    }
+  ]
+}

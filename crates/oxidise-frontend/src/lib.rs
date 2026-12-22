@@ -400,7 +400,7 @@ mod tests {
 
     fn location() -> SourceLocation {
         SourceLocation {
-            file: "cafÃ©.c".to_string(),
+            file: "menu\u{e9}.c".to_string(),
             line: 2,
             column: 1,
         }
@@ -410,7 +410,7 @@ mod tests {
         ShimOutput {
             protocol_version: PROTOCOL_VERSION.to_string(),
             units: vec![ShimUnit {
-                path: "cafÃ©.c".to_string(),
+                path: "menu\u{e9}.c".to_string(),
                 failure: None,
                 includes: vec!["point.h".to_string()],
                 gnu_flags: vec!["__attribute__".to_string()],

@@ -3,8 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use oxidise_ir::{IrBundle, codec};
 use oxidise_ladder::source::{SourceMetrics, measure};
-use oxidise_report::{BuildStatus, Check, CheckStatus};
+use oxidise_report::{BuildStatus, Check, CheckStatus, DecisionRecord};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -72,15 +73,22 @@ struct Score {
     layout: Rate,
     layout_compared_types: usize,
     layout_differences: usize,
+    direct_layout: Rate,
+    direct_layout_compared_types: usize,
+    direct_layout_differences: usize,
     mapped_functions: usize,
     functions: usize,
     mapping_unavailable: usize,
     unsafe_lines: usize,
     rust_lines: usize,
+    direct_unsafe_lines: usize,
+    direct_rust_lines: usize,
     unsafe_measurement_unavailable: usize,
     wrapped_raw_dereferences: usize,
     direct_raw_dereferences: usize,
     raw_measurement_unavailable: usize,
+    wrapped_unresolved_dereferences: usize,
+    direct_unresolved_dereferences: usize,
     l1_attempted: usize,
     l1_applied: usize,
     l1_rolled_back: usize,
@@ -164,6 +172,8 @@ pub(crate) fn run(
                 score.mixed_tests.add(None);
                 score.direct_mixed_tests.add(None);
                 score.layout.add(None);
+                score.direct_layout.add(None);
+                score.direct_mixed_tests.add(None);
                 score.mapping_unavailable += 1;
                 score.unsafe_measurement_unavailable += 1;
                 score.raw_measurement_unavailable += 1;
@@ -210,13 +220,18 @@ fn evaluate(
             lift: true,
             use_rust: entry.use_rust,
             require_verification: false,
-            layout: entry.layout.as_deref(),
+            // Measure corpus inventories after the candidate tests. Missing layout
+            // coverage should not suppress otherwise runnable L1 candidates.
+            layout: None,
             dry_run: false,
         },
     );
     let result = fs::read(out.join("result.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+    let bundle = fs::read(out.join("ir.json"))
+        .ok()
+        .and_then(|bytes| codec::from_json(&bytes).ok());
     let (built, mapped) = if let Some(result) = &result {
         let built = result["verification"]["build"] == "pass";
         score.compile.add(Some(built));
@@ -239,24 +254,14 @@ fn evaluate(
         for (rate, name) in [
             (&mut score.original_tests, "original_c_tests"),
             (&mut score.mixed_tests, "mixed_tests"),
-            (&mut score.layout, "layout"),
         ] {
             rate.add(passed(&result["verification"]["checks"][name]));
-        }
-        let layout = result["verification"]["checks"]["layout"]["detail"]
-            .as_str()
-            .and_then(|detail| serde_json::from_str::<Value>(detail).ok());
-        if let Some(layout) = layout {
-            score.layout_compared_types +=
-                layout["compared_types"].as_u64().unwrap_or_default() as usize;
-            score.layout_differences += layout["differences"].as_array().map_or(0, Vec::len);
         }
         (built, counts.is_some())
     } else {
         score.compile.add(Some(false));
         score.original_tests.add(None);
         score.mixed_tests.add(None);
-        score.layout.add(None);
         (false, false)
     };
     score.mapping_unavailable += usize::from(!mapped);
@@ -271,10 +276,30 @@ fn evaluate(
     } else {
         score.unsafe_measurement_unavailable += 1;
     }
-    let direct = direct(project, stage, c2rust, image, entry.use_rust);
+    let wrapped_layout = if built {
+        let execution = Execution {
+            project: &project.root,
+            stage,
+            image,
+        };
+        measure_layout(
+            entry,
+            project,
+            &execution,
+            &out.join("rust"),
+            bundle.as_ref(),
+        )
+    } else {
+        Value::Null
+    };
+    score.layout.add(passed(&wrapped_layout));
+    let (compared, differences) = layout_counts(&wrapped_layout);
+    score.layout_compared_types += compared;
+    score.layout_differences += differences;
+    let direct = direct(project, stage, c2rust, image, entry, bundle.as_ref());
     score.direct_compile.add(Some(direct.is_ok()));
     let direct_checks = match &direct {
-        Ok((checks, _)) => serde_json::to_value(checks).unwrap_or(Value::Null),
+        Ok((checks, _, _)) => serde_json::to_value(checks).unwrap_or(Value::Null),
         Err(error) => json!({"error": format!("{error:#}")}),
     };
     score
@@ -283,7 +308,22 @@ fn evaluate(
     let direct_metrics = direct
         .as_ref()
         .ok()
-        .and_then(|(_, metrics)| metrics.as_ref());
+        .and_then(|(_, metrics, _)| metrics.as_ref());
+    let direct_layout = direct
+        .as_ref()
+        .map_or(&Value::Null, |(_, _, layout)| layout);
+    score.direct_layout.add(passed(direct_layout));
+    let (compared, differences) = layout_counts(direct_layout);
+    score.direct_layout_compared_types += compared;
+    score.direct_layout_differences += differences;
+    if let Some(metrics) = direct_metrics {
+        score.direct_unsafe_lines += metrics.unsafe_lines;
+        score.direct_rust_lines += metrics.rust_lines;
+        score.direct_unresolved_dereferences += metrics.unresolved_dereferences;
+    }
+    if let Some(metrics) = &wrapped_metrics {
+        score.wrapped_unresolved_dereferences += metrics.unresolved_dereferences;
+    }
     match wrapped_metrics.as_ref().zip(direct_metrics) {
         Some((wrapped, direct))
             if wrapped.unresolved_dereferences == 0 && direct.unresolved_dereferences == 0 =>
@@ -298,6 +338,9 @@ fn evaluate(
         "wrapped_error": wrapped.err().map(|error| format!("{error:#}")),
         "direct_build": if direct.is_ok() { BuildStatus::Pass } else { BuildStatus::Fail },
         "direct_checks": direct_checks,
+        "wrapped_layout": wrapped_layout,
+        "direct_layout": direct_layout,
+        "mapping": mapping_evidence(project, &out),
         "wrapped_source": source_metrics(wrapped_metrics.as_ref()),
         "direct_source": source_metrics(direct_metrics),
     })
@@ -308,8 +351,9 @@ fn direct(
     root: &Path,
     c2rust: &Path,
     image: Option<&str>,
-    use_rust: bool,
-) -> Result<(BTreeMap<String, Check>, Option<SourceMetrics>)> {
+    entry: &Entry,
+    bundle: Option<&IrBundle>,
+) -> Result<(BTreeMap<String, Check>, Option<SourceMetrics>, Value)> {
     let stage = tempfile::tempdir_in(root)?;
     if image.is_some() {
         prepare_container_access(stage.path())?;
@@ -343,11 +387,77 @@ fn direct(
         &oxidise_ir::IrBundle::new(vec![]),
         &checks::Requests {
             probe: None,
-            use_rust,
+            use_rust: entry.use_rust,
             layout: None,
         },
     );
-    Ok((checks, measure(&rust.join("src")).ok()))
+    let layout = measure_layout(entry, project, &execution, &rust, bundle);
+    Ok((checks, measure(&rust.join("src")).ok(), layout))
+}
+
+fn measure_layout(
+    entry: &Entry,
+    project: &Project,
+    execution: &Execution<'_>,
+    rust: &Path,
+    bundle: Option<&IrBundle>,
+) -> Value {
+    let (Some(path), Some(bundle)) = (entry.layout.as_deref(), bundle) else {
+        return Value::Null;
+    };
+    let result = (|| {
+        if execution.image.is_some() {
+            prepare_container_access(execution.stage)?;
+        }
+        checks::layout::measure(project, execution, rust, bundle, path)
+    })()
+    .unwrap_or_else(|error| checks::failed(&error));
+    json!(result)
+}
+
+fn layout_counts(check: &Value) -> (usize, usize) {
+    let report = check["detail"]
+        .as_str()
+        .and_then(|detail| serde_json::from_str::<Value>(detail).ok());
+    report.map_or((0, 0), |report| {
+        (
+            report["compared_types"].as_u64().unwrap_or_default() as usize,
+            report["differences"].as_array().map_or(0, Vec::len),
+        )
+    })
+}
+
+fn mapping_evidence(project: &Project, output: &Path) -> Vec<Value> {
+    let records = fs::read(output.join("report.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<DecisionRecord>>(&bytes).ok())
+        .unwrap_or_default();
+    records
+        .into_iter()
+        .map(|record| {
+            json!({
+                "function": record.module,
+                "c": record.location.c,
+                "rust": record.location.rust,
+                "c_declaration": declaration_line(&project.root, &record.location.c),
+                "rust_declaration": declaration_line(output, &record.location.rust),
+            })
+        })
+        .collect()
+}
+
+fn declaration_line(root: &Path, location: &str) -> Option<String> {
+    let (path, line) = location.rsplit_once(':')?;
+    let path = root.join(path).canonicalize().ok()?;
+    if !path.starts_with(root) {
+        return None;
+    }
+    let index = line.parse::<usize>().ok()?.checked_sub(1)?;
+    fs::read_to_string(path)
+        .ok()?
+        .lines()
+        .nth(index)
+        .map(|line| line.trim().to_owned())
 }
 
 fn source_metrics(metrics: Option<&SourceMetrics>) -> Value {

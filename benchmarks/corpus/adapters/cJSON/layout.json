@@ -1,0 +1,31 @@
+{
+  "headers": [
+    "cJSON.h"
+  ],
+  "types": [
+    {
+      "id": "cJSON",
+      "c_type": "cJSON",
+      "rust_type": "rust::src::cJSON::cJSON",
+      "fields": [
+        "next",
+        "prev",
+        "child",
+        "type",
+        "valuestring",
+        "valueint",
+        "valuedouble",
+        "string"
+      ]
+    },
+    {
+      "id": "cJSON_Hooks",
+      "c_type": "cJSON_Hooks",
+      "rust_type": "rust::src::cJSON::cJSON_Hooks",
+      "fields": [
+        "malloc_fn",
+        "free_fn"
+      ]
+    }
+  ]
+}

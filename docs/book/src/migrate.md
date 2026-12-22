@@ -61,7 +61,7 @@ oxidise verify-differential --image "$runtime_id" --contract bytes --case exampl
 
 ## Evaluation
 
-`oxidise bench --tier A,B` runs the checked-in release corpus from the Oxidise checkout. To evaluate prepared cases, add `--manifest cases.json` and either `--image` or `--trusted`. Each entry supplies an ID, tier, path, version, source, licence, build command, and original test command. Prepare each project's compilation database first. The commands in the manifest record the preparation provenance. The verification runner uses the CMake or Make integration above when `use_rust` is true.
+From the Oxidise checkout, run `python3 benchmarks/corpus/prepare.py` once, then `oxidise bench --tier A,B`. To evaluate prepared cases, add `--manifest cases.json` and either `--image` or `--trusted`. Each entry supplies an ID, tier, path, version, source, licence, build command, and original test command. Prepare each project's compilation database first. The commands in the manifest record the preparation provenance. The verification runner uses the CMake or Make integration above when `use_rust` is true.
 
 The evaluator runs the wrapped and direct pinned translator against the same filtered compilation database. Its tier totals give counts for build and test outcomes, mapping, layouts, unsafe lines, L1 outcomes, and the subset with resolved raw dereference counts. Unavailable results are counted explicitly. `cargo xtask sp09` accepts the same evaluation arguments.
 

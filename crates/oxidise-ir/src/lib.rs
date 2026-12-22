@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn ids_match_across_two_calls() {
-        let file = "cafÃƒÆ’Ã‚Â©.c";
+        let file = "menu\u{e9}.c";
         let first = id::stable_id("function", "demo", file, 3, 1);
         let second = id::stable_id("function", "demo", file, 3, 1);
         assert_eq!(first, second);
