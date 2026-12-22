@@ -34,6 +34,14 @@ pub enum L0Error {
         /// Status code, or -1 when there was none.
         code: i32,
     },
+    /// The requested translation did not produce a usable new Rust project.
+    #[error("FR-L0-005 (#41): translation artifacts in {path}: {detail}")]
+    Artifacts {
+        /// Requested output directory.
+        path: PathBuf,
+        /// The output directory or artifact condition that prevented success.
+        detail: String,
+    },
     /// `cargo check` failed or could not start.
     #[error("FR-L0-005: cargo check failed: {detail}")]
     CargoCheck {
