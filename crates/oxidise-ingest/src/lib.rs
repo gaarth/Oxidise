@@ -278,6 +278,58 @@ pub fn detect_build_system(root: &Path) -> BuildSystem {
 pub fn init_project(root: &Path, container: bool) -> Result<Manifest, IngestError> {
     let system = detect_build_system(root);
     let capture = capture_commands(root, system)?;
+    Ok(manifest_from_capture(
+        root,
+        container,
+        system,
+        capture,
+        "compile_commands.json",
+    ))
+}
+
+/// Generates a Ninja compilation database for CMake projects without a root database.
+pub fn init_cmake_project(root: &Path, container: bool) -> Result<Manifest, IngestError> {
+    const BUILD_DIR: &str = ".oxidise/cmake-capture";
+    const DATABASE: &str = ".oxidise/cmake-capture/compile_commands.json";
+    let build = root.join(BUILD_DIR);
+    let output = std::process::Command::new("cmake")
+        .arg("-S")
+        .arg(root)
+        .arg("-B")
+        .arg(&build)
+        .args(["-G", "Ninja", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"])
+        .output()
+        .map_err(|err| IngestError::Io {
+            detail: format!("FR-ING-002: launching CMake: {err}"),
+        })?;
+    if !output.status.success() {
+        return Err(IngestError::Io {
+            detail: format!(
+                "FR-ING-002: CMake configure failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        });
+    }
+    let text = fs::read_to_string(root.join(DATABASE)).map_err(|err| IngestError::Io {
+        detail: format!("FR-ING-002: reading CMake compilation database: {err}"),
+    })?;
+    let capture = parse_compile_commands(&text);
+    Ok(manifest_from_capture(
+        root,
+        container,
+        BuildSystem::Cmake,
+        capture,
+        DATABASE,
+    ))
+}
+
+fn manifest_from_capture(
+    root: &Path,
+    container: bool,
+    system: BuildSystem,
+    capture: Capture,
+    database: &str,
+) -> Manifest {
     let test_command = discover_test_command(root, system);
     let toolchain = toolchain_from(&capture.commands);
     let mut invalid = capture.invalid;
@@ -291,7 +343,7 @@ pub fn init_project(root: &Path, container: bool) -> Result<Manifest, IngestErro
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("project");
-    Ok(Manifest {
+    Manifest {
         project: ProjectSection {
             name: name.to_string(),
             root: root.display().to_string(),
@@ -301,7 +353,7 @@ pub fn init_project(root: &Path, container: bool) -> Result<Manifest, IngestErro
         },
         build: BuildSection {
             system,
-            compile_commands: "compile_commands.json".to_string(),
+            compile_commands: database.to_string(),
             test_command,
             container,
         },
@@ -310,7 +362,7 @@ pub fn init_project(root: &Path, container: bool) -> Result<Manifest, IngestErro
             policy: "none".to_string(),
         },
         invalid,
-    })
+    }
 }
 
 /// Parses an existing database or records why generation did not run.
