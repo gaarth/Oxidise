@@ -11,6 +11,7 @@ use oxidise::{bench, init, migrate, plan_text};
 
 mod analyze;
 mod report;
+mod verify;
 
 #[derive(Debug, Parser)]
 #[command(name = "oxidise")]
@@ -81,6 +82,12 @@ enum Commands {
         /// Print the report. The command never writes files.
         #[arg(long)]
         dry_run: bool,
+    },
+    /// Run the cargo build gates on one crate directory.
+    Verify {
+        /// Crate directory with a `Cargo.toml`.
+        #[arg(long = "crate")]
+        crate_dir: PathBuf,
     },
     /// Print the corpus licence gap and unmeasured scorecard columns.
     Bench,
@@ -172,6 +179,17 @@ fn run(cli: Cli) -> Result<()> {
                 format
             };
             println!("{}", report::run(&record, &store, format)?);
+        }
+        Commands::Verify { crate_dir } => {
+            let report = verify::run(&crate_dir)?;
+            if cli.json {
+                println!("{}", verify::json(&report));
+            } else if !cli.quiet {
+                verify::print(&report);
+            }
+            if !report.accepted {
+                anyhow::bail!("verification rejected {}", crate_dir.display());
+            }
         }
         Commands::Bench => {
             println!("{}", bench()?.text);
