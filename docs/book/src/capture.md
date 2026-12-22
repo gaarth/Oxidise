@@ -18,7 +18,7 @@ test -f "$project/compile_commands.json" ||
   cp "$project/build/compile_commands.json" "$project/compile_commands.json"
 ```
 
-If a root database already exists, check that it represents the build configuration you just tested.
+If a root database already exists, check that it represents the build configuration you just tested. You can also omit the copy and let init generate a separate database. That path requires CMake, Ninja, and a C compiler on PATH. Init configures .oxidise/cmake-capture and records the generated database in the manifest. Dry-run leaves that directory untouched and cannot preview the generated capture hash before the database exists.
 
 Preview the manifest hash with a dry run, then capture the same project. The `--container` flag records that you ran the capture in a container.
 
