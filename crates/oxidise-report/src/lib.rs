@@ -2,6 +2,8 @@
 
 #![deny(missing_docs)]
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -160,12 +162,54 @@ pub enum BuildStatus {
     NotRun,
 }
 
-/// Verifier summary attached to a record. v1 records the build gate.
+/// Verifier summary attached to a record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Verification {
     /// `pass`, `fail`, or `not run`.
     pub build: BuildStatus,
+    /// Additional gates keyed by their stable name. Legacy records have none.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub checks: BTreeMap<String, Check>,
+}
+
+/// A named verification check outcome and its diagnostic.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Check {
+    /// Pass, failure, incomplete, or unrun.
+    pub status: CheckStatus,
+    /// Diagnostic or measurement summary.
+    pub detail: String,
+}
+
+/// The result of an individual verification check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckStatus {
+    /// The applicable check passed.
+    Pass,
+    /// A check ran and failed.
+    Fail,
+    /// The supplied evidence did not cover the required inventory.
+    Incomplete,
+    /// No result is available.
+    NotRun,
+    /// A measured inventory established that the check did not apply.
+    NotApplicable,
+}
+
+impl CheckStatus {
+    /// Human-readable status text.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Incomplete => "incomplete",
+            Self::NotRun => "not run",
+            Self::NotApplicable => "not applicable",
+        }
+    }
 }
 
 /// L1 rule that made the decision. Matches `Lift { rule_id, rule_version }`.
@@ -320,6 +364,13 @@ fn render_markdown(input: &ReportInput, records: &[DecisionRecord]) -> String {
             "  - build: {}",
             build_label(record.verification.build)
         ));
+        for (name, check) in &record.verification.checks {
+            lines.push(format!(
+                "  - {name}: {} ({})",
+                check.status.label(),
+                check.detail
+            ));
+        }
         if record.evidence.is_empty() {
             lines.push("  - evidence: none".to_string());
         } else {
@@ -371,6 +422,14 @@ fn render_html(input: &ReportInput, records: &[DecisionRecord]) -> String {
             "<p>build: {}</p>",
             escape(build_label(record.verification.build))
         ));
+        for (name, check) in &record.verification.checks {
+            body.push_str(&format!(
+                "<p>{}: {} ({})</p>",
+                escape(name),
+                check.status.label(),
+                escape(&check.detail)
+            ));
+        }
         body.push_str("<ul>");
         if record.evidence.is_empty() {
             body.push_str("<li>evidence: none</li>");
@@ -441,6 +500,7 @@ mod tests {
             }],
             verification: Verification {
                 build: BuildStatus::NotRun,
+                checks: BTreeMap::new(),
             },
             rule: None,
             tier,

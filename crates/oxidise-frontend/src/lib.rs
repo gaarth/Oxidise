@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use oxidise_ir::{
     AllocShape, BasicBlock, Field, Function, IrBundle, MacroSite, MemoryOp, Parameter, PointerFact,
-    PointerKind, SourceLocation, StructItem, TranslationUnit, id::stable_id, seal,
+    PointerKind, SourceFact, SourceLocation, StructItem, TranslationUnit, id::stable_id, seal,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -109,6 +109,9 @@ pub struct ShimFunction {
     pub calls: Vec<ShimCall>,
     /// Pointer parameters and locals.
     pub pointers: Vec<ShimPointer>,
+    /// Located observations. Missing when using a legacy shim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_facts: Option<Vec<SourceFact>>,
 }
 
 /// A struct in protocol JSON.
@@ -349,6 +352,7 @@ fn convert_function(function: &ShimFunction) -> Function {
         pointers,
         lifts: vec![],
         unsafe_blocks: vec![],
+        source_facts: function.source_facts.clone(),
     }
 }
 
@@ -396,7 +400,7 @@ mod tests {
 
     fn location() -> SourceLocation {
         SourceLocation {
-            file: "café.c".to_string(),
+            file: "cafÃ©.c".to_string(),
             line: 2,
             column: 1,
         }
@@ -406,11 +410,12 @@ mod tests {
         ShimOutput {
             protocol_version: PROTOCOL_VERSION.to_string(),
             units: vec![ShimUnit {
-                path: "café.c".to_string(),
+                path: "cafÃ©.c".to_string(),
                 failure: None,
                 includes: vec!["point.h".to_string()],
                 gnu_flags: vec!["__attribute__".to_string()],
                 functions: vec![ShimFunction {
+                    source_facts: None,
                     name: "demo".to_string(),
                     location: location(),
                     parameters: vec![Parameter {

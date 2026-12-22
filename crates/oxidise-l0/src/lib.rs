@@ -4,9 +4,11 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 use thiserror::Error;
+
+pub mod mapping;
 
 /// C2Rust commit the v1 backend spawns. The checkout is not vendored.
 pub const C2RUST_COMMIT: &str = "e9ccd715597f7d63e8635629f4450e040a230118";
@@ -111,6 +113,7 @@ fn transpile_command(program: &Path, request: &TranslateRequest) -> Command {
         .arg("transpile")
         .arg(&request.compile_commands)
         .arg("--emit-build-files")
+        .arg("--emit-c-decl-map")
         .arg("--output-dir")
         .arg(&request.out_dir);
     command
@@ -176,10 +179,29 @@ fn validate_artifacts(root: &Path) -> std::io::Result<()> {
 
 impl L0Engine for C2RustBackend {
     fn translate(&self, request: &TranslateRequest) -> Result<EngineOutput, L0Error> {
+        self.translate_with(request, |mut command| command.output())
+    }
+}
+
+impl C2RustBackend {
+    /// Translates through a caller-provided process supervisor.
+    ///
+    /// Written artifacts must appear at the requested host output directory.
+    pub fn translate_with(
+        &self,
+        request: &TranslateRequest,
+        run: impl FnOnce(Command) -> std::io::Result<Output>,
+    ) -> Result<EngineOutput, L0Error> {
         if let Some(path) = request.sources.iter().find(|path| is_cpp(path)) {
             return Err(L0Error::CppRejected {
                 path: path.display().to_string(),
             });
+        }
+        if request.sources.is_empty() {
+            return Err(artifact_error(
+                &request.out_dir,
+                "no translatable C sources",
+            ));
         }
         let mut flagged = Vec::new();
         for source in &request.sources {
@@ -188,9 +210,8 @@ impl L0Engine for C2RustBackend {
         }
         check_output_directory(&request.out_dir)
             .map_err(|err| artifact_error(&request.out_dir, err))?;
-        let output = transpile_command(&self.program, request)
-            .output()
-            .map_err(|err| L0Error::Spawn {
+        let output =
+            run(transpile_command(&self.program, request)).map_err(|err| L0Error::Spawn {
                 detail: err.to_string(),
             })?;
         if !output.status.success() {
@@ -200,7 +221,7 @@ impl L0Engine for C2RustBackend {
         }
         validate_artifacts(&request.out_dir)
             .map_err(|err| artifact_error(&request.out_dir, err))?;
-        let items = Vec::new();
+        let items = mapping::mapped_items(&request.out_dir, &request.sources);
         Ok(EngineOutput { items, flagged })
     }
 }
@@ -365,6 +386,7 @@ mod tests {
                 std::ffi::OsStr::new("transpile"),
                 request.compile_commands.as_os_str(),
                 std::ffi::OsStr::new("--emit-build-files"),
+                std::ffi::OsStr::new("--emit-c-decl-map"),
                 std::ffi::OsStr::new("--output-dir"),
                 request.out_dir.as_os_str(),
             ]
@@ -425,6 +447,25 @@ mod tests {
         ));
         assert!(request.out_dir.join("Cargo.toml").is_file());
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn zero_exit_without_an_emitted_crate_is_an_error() {
+        let root = std::env::temp_dir().join("oxidise-no-emitted-crate");
+        let request = request(&root, &root.join("demo.c"));
+        let backend = C2RustBackend {
+            program: "unused".into(),
+        };
+        let error = backend
+            .translate_with(&request, |_| {
+                if cfg!(windows) {
+                    Command::new("cmd").args(["/C", "exit", "0"]).output()
+                } else {
+                    Command::new("sh").args(["-c", "exit 0"]).output()
+                }
+            })
+            .unwrap_err();
+        assert!(matches!(error, L0Error::Artifacts { .. }));
     }
 
     #[test]

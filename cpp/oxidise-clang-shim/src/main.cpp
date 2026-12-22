@@ -10,7 +10,10 @@
 
 #include "llvm/Support/CommandLine.h"
 
+#include <algorithm>
 #include <iostream>
+#include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -42,7 +45,7 @@ void json_escape(std::ostream& out, llvm::StringRef text) {
   }
 }
 
-std::string allocation_target(clang::ASTContext& context, const clang::CallExpr& call) {
+const clang::ValueDecl* allocation_target(clang::ASTContext& context, const clang::CallExpr& call) {
   clang::DynTypedNode node = clang::DynTypedNode::create(call);
   for (;;) {
     auto parents = context.getParents(node);
@@ -52,7 +55,7 @@ std::string allocation_target(clang::ASTContext& context, const clang::CallExpr&
     const auto& parent = parents[0];
     if (const auto* declaration = parent.get<clang::VarDecl>()) {
       if (declaration->getType()->isPointerType() && declaration->getInit() == node.get<clang::Expr>()) {
-        return declaration->getNameAsString();
+        return declaration;
       }
       return {};
     }
@@ -60,7 +63,7 @@ std::string allocation_target(clang::ASTContext& context, const clang::CallExpr&
       if (assignment->getOpcode() == clang::BO_Assign && assignment->getRHS() == node.get<clang::Expr>()) {
         const auto* target = llvm::dyn_cast<clang::DeclRefExpr>(assignment->getLHS()->IgnoreParenImpCasts());
         if (target && target->getType()->isPointerType()) {
-          return target->getNameInfo().getAsString();
+          return target->getDecl();
         }
       }
       return {};
@@ -97,7 +100,8 @@ public:
       : context_(context), compiler_(compiler), out_(out) {}
 
   bool VisitFunctionDecl(clang::FunctionDecl* function) {
-    if (!function->doesThisDeclarationHaveABody() || !function->isThisDeclarationADefinition()) {
+    if (!function->doesThisDeclarationHaveABody() || !function->isThisDeclarationADefinition() ||
+        context_.getSourceManager().isInSystemHeader(function->getLocation())) {
       return true;
     }
     functions_.push_back(function);
@@ -105,7 +109,8 @@ public:
   }
 
   bool VisitRecordDecl(clang::RecordDecl* record) {
-    if (!record->isThisDeclarationADefinition() || !record->isStruct()) {
+    if (!record->isThisDeclarationADefinition() || !record->isStruct() ||
+        context_.getSourceManager().isInSystemHeader(record->getLocation())) {
       return true;
     }
     structs_.push_back(record);
@@ -186,7 +191,10 @@ private:
     out_ << "],\"return_type\":\"";
     json_escape(out_, function->getReturnType().getAsString());
     out_ << "\",\"blocks\":[";
-    write_cfg(function);
+    clang::CFG::BuildOptions options;
+    options.setAllAlwaysAdd();
+    auto cfg = clang::CFG::buildCFG(function, function->getBody(), &context_, options);
+    write_cfg(cfg.get());
     out_ << "],\"macro_chain\":[";
     bool expanded = write_macro_chain(function->getLocation());
     out_ << "],\"expanded\":" << (expanded ? "true" : "false");
@@ -194,17 +202,23 @@ private:
     write_calls(function);
     out_ << "],\"pointers\":[";
     write_pointers(function);
+    out_ << "],\"source_facts\":[";
+    write_source_facts(function, cfg.get());
     out_ << "]}";
   }
 
-  void write_cfg(clang::FunctionDecl* function) {
-    clang::CFG::BuildOptions options;
-    auto cfg = clang::CFG::buildCFG(function, function->getBody(), &context_, options);
+  void write_cfg(const clang::CFG* cfg) {
     if (!cfg) {
       return;
     }
     bool first = true;
-    for (const clang::CFGBlock* block : *cfg) {
+    std::vector<const clang::CFGBlock*> ordered{&cfg->getEntry()};
+    for (const auto* block : *cfg) {
+      if (block != &cfg->getEntry()) {
+        ordered.push_back(block);
+      }
+    }
+    for (const auto* block : ordered) {
       if (!first) {
         out_ << ',';
       }
@@ -221,6 +235,277 @@ private:
         }
       }
       out_ << "]}";
+    }
+  }
+
+  static const clang::ValueDecl* reference(const clang::Expr* expr) {
+    if (const auto* ref = llvm::dyn_cast_or_null<clang::DeclRefExpr>(
+            expr ? expr->IgnoreParenImpCasts() : nullptr)) {
+      return ref->getDecl();
+    }
+    return nullptr;
+  }
+
+  void write_declaration(const clang::ValueDecl* decl) {
+    if (!decl) {
+      out_ << "null";
+      return;
+    }
+    decl = llvm::cast<clang::ValueDecl>(decl->getCanonicalDecl());
+    out_ << "{\"name\":\"";
+    json_escape(out_, decl->getName());
+    out_ << "\",\"location\":";
+    write_location(decl->getLocation());
+    out_ << '}';
+  }
+
+  const clang::ValueDecl* loop_length(const clang::ArraySubscriptExpr* access,
+                                      const clang::ValueDecl* index) {
+    if (!index) {
+      return nullptr;
+    }
+    auto current = clang::DynTypedNode::create(*access);
+    for (;;) {
+      auto parents = context_.getParents(current);
+      if (parents.size() != 1) {
+        return nullptr;
+      }
+      if (const auto* loop = parents[0].get<clang::ForStmt>()) {
+        const auto* cond = loop->getCond();
+        const auto* bound = llvm::dyn_cast_or_null<clang::BinaryOperator>(
+            cond ? cond->IgnoreParenImpCasts() : nullptr);
+        if (current.get<clang::Stmt>() == loop->getBody() && bound &&
+            bound->getOpcode() == clang::BO_LT && reference(bound->getLHS()) == index) {
+          return reference(bound->getRHS());
+        }
+      }
+      current = parents[0];
+    }
+  }
+
+  void write_source_facts(clang::FunctionDecl* function, const clang::CFG* cfg) {
+    std::map<const clang::Stmt*, std::optional<unsigned>> blocks;
+    std::map<const clang::Stmt*, const clang::CFGBlock*> conditions;
+    if (cfg) {
+      for (const auto* block : *cfg) {
+        for (const auto& element : *block) {
+          if (auto item = element.getAs<clang::CFGStmt>()) {
+            auto [it, inserted] = blocks.try_emplace(item->getStmt(), block->getBlockID());
+            if (!inserted && it->second != block->getBlockID()) {
+              it->second.reset();
+            }
+          }
+        }
+        if (const auto* condition = block->getTerminatorCondition()) {
+          conditions.try_emplace(condition, block);
+          if (const auto* expr = llvm::dyn_cast<clang::Expr>(condition)) {
+            conditions.try_emplace(expr->IgnoreParenImpCasts(), block);
+          }
+        }
+      }
+    }
+    bool first = true;
+    auto begin = [&](const clang::Stmt* stmt, clang::SourceLocation loc, const char* kind) {
+      if (!first) {
+        out_ << ',';
+      }
+      first = false;
+      out_ << "{\"location\":";
+      write_location(loc);
+      out_ << ",\"block\":";
+      if (auto it = conditions.find(stmt); it != conditions.end()) {
+        out_ << "\"b" << it->second->getBlockID() << '"';
+      } else if (auto it = blocks.find(stmt); it != blocks.end() && it->second) {
+        out_ << "\"b" << *it->second << '"';
+      } else {
+        out_ << "null";
+      }
+      out_ << ",\"observation\":{\"kind\":\"" << kind << '"';
+    };
+    auto write_null_test = [&](const clang::Expr* expr, const clang::ValueDecl* pointer,
+                               bool true_when_null) {
+      if (!pointer || !pointer->getType()->isPointerType()) {
+        return;
+      }
+      begin(expr, expr->getExprLoc(), "null_test");
+      out_ << ",\"pointer\":";
+      write_declaration(pointer);
+      out_ << ",\"true_when_null\":" << (true_when_null ? "true" : "false");
+      const auto found = conditions.find(expr);
+      auto write_edge = [&](bool true_edge) {
+        const auto* block = found != conditions.end() && found->second->succ_size() == 2
+            ? (found->second->succ_begin() + (true_edge ? 0 : 1))->getReachableBlock()
+            : nullptr;
+        if (block) {
+          out_ << "\"b" << block->getBlockID() << '"';
+        } else {
+          out_ << "null";
+        }
+      };
+      out_ << ",\"true_edge\":";
+      write_edge(true);
+      out_ << ",\"false_edge\":";
+      write_edge(false);
+      out_ << "}}";
+    };
+    auto write_arithmetic = [&](const clang::Expr* expr, clang::QualType type, llvm::StringRef op) {
+      begin(expr, expr->getExprLoc(), "arithmetic");
+      out_ << ",\"operator\":\"";
+      json_escape(out_, op);
+      out_ << "\",\"type_name\":\"";
+      json_escape(out_, type.getAsString());
+      const auto* semantics = type->isUnsignedIntegerType() ? "unsigned" :
+                              type->isSignedIntegerType() ? "signed" : "other";
+      out_ << "\",\"arithmetic_type\":\"" << semantics << "\",\"bits\":";
+      if (type->isIntegerType()) {
+        out_ << context_.getIntWidth(type);
+      } else {
+        out_ << "null";
+      }
+      out_ << "}}";
+    };
+
+    auto write_escape = [&](const clang::Stmt* stmt, const clang::Expr* expr) {
+      const auto* pointer = reference(expr);
+      if (pointer && pointer->getType()->isPointerType()) {
+        begin(stmt, expr->getExprLoc(), "escape");
+        out_ << ",\"pointer\":";
+        write_declaration(pointer);
+        out_ << "}}";
+      }
+    };
+    auto write_rebind = [&](const clang::Expr* expr, const clang::ValueDecl* pointer,
+                            bool null) {
+      if (pointer && pointer->getType()->isPointerType()) {
+        begin(expr, expr->getExprLoc(), "rebind");
+        out_ << ",\"pointer\":";
+        write_declaration(pointer);
+        out_ << ",\"null\":" << (null ? "true" : "false") << "}}";
+      }
+    };
+    for (unsigned index = 0; index < function->getNumParams(); ++index) {
+      const auto* parameter = function->getParamDecl(index);
+      if (parameter->getType()->isPointerType()) {
+        begin(nullptr, parameter->getLocation(), "parameter");
+        out_ << ",\"index\":" << index << ",\"pointer\":";
+        write_declaration(parameter);
+        out_ << "}}";
+      }
+    }
+    std::vector<const clang::Stmt*> pending{function->getBody()};
+    while (!pending.empty()) {
+      const auto* stmt = pending.back();
+      pending.pop_back();
+      if (!stmt) {
+        continue;
+      }
+      if (const auto* call = llvm::dyn_cast<clang::CallExpr>(stmt)) {
+        const auto* callee = call->getDirectCallee();
+        const auto name = callee ? callee->getNameAsString() : std::string();
+        begin(call, call->getExprLoc(), "call");
+        out_ << ",\"callee\":";
+        if (callee) {
+          out_ << '"';
+          json_escape(out_, name);
+          out_ << '"';
+        } else {
+          out_ << "null";
+        }
+        out_ << ",\"result\":";
+        write_declaration(name == "malloc" || name == "calloc" || name == "realloc"
+                              ? allocation_target(context_, *call) : nullptr);
+        out_ << ",\"pointers\":[";
+        bool first_arg = true;
+        for (const auto* arg : call->arguments()) {
+          if (arg->getType()->isPointerType()) {
+            if (!first_arg) {
+              out_ << ',';
+            }
+            first_arg = false;
+            write_declaration(reference(arg));
+          }
+        }
+        out_ << "]}}";
+      } else if (const auto* access = llvm::dyn_cast<clang::ArraySubscriptExpr>(stmt)) {
+        const auto* index = reference(access->getIdx());
+        begin(access, access->getExprLoc(), "index");
+        out_ << ",\"buffer\":";
+        write_declaration(reference(access->getBase()));
+        out_ << ",\"index\":";
+        write_declaration(index);
+        out_ << ",\"length\":";
+        write_declaration(loop_length(access, index));
+        out_ << "}}";
+      } else if (const auto* binary = llvm::dyn_cast<clang::BinaryOperator>(stmt)) {
+        using namespace clang;
+        switch (binary->getOpcode()) {
+        case BO_Assign: {
+          auto* lhs = reference(binary->getLHS());
+          auto* rhs = binary->getRHS();
+          if (auto* call = llvm::dyn_cast<CallExpr>(rhs->IgnoreParenCasts());
+              !call || !call->getDirectCallee() ||
+              (call->getDirectCallee()->getNameAsString() != "malloc" &&
+               call->getDirectCallee()->getNameAsString() != "calloc" &&
+               call->getDirectCallee()->getNameAsString() != "realloc") ||
+              allocation_target(context_, *call) != lhs) {
+            if (reference(rhs) != lhs || !lhs) {
+              write_escape(stmt, rhs);
+              const bool null = rhs->IgnoreParenImpCasts()->isNullPointerConstant(
+                  context_, Expr::NPC_ValueDependentIsNotNull) != Expr::NPCK_NotNull;
+              write_rebind(binary, lhs, null);
+            }
+          }
+          break;
+        }
+        case BO_EQ:
+        case BO_NE: {
+          auto is_null = [&](const Expr* expr) {
+            return expr->IgnoreParenImpCasts()->isNullPointerConstant(
+                context_, Expr::NPC_ValueDependentIsNotNull) != Expr::NPCK_NotNull;
+          };
+          if (is_null(binary->getRHS())) {
+            write_null_test(binary, reference(binary->getLHS()), binary->getOpcode() == BO_EQ);
+          } else if (is_null(binary->getLHS())) {
+            write_null_test(binary, reference(binary->getRHS()), binary->getOpcode() == BO_EQ);
+          }
+          break;
+        }
+        case BO_Mul: case BO_Div: case BO_Rem: case BO_Add: case BO_Sub:
+        case BO_Shl: case BO_Shr: case BO_And: case BO_Xor: case BO_Or:
+        case BO_MulAssign: case BO_DivAssign: case BO_RemAssign: case BO_AddAssign:
+        case BO_SubAssign: case BO_ShlAssign: case BO_ShrAssign: case BO_AndAssign:
+        case BO_XorAssign: case BO_OrAssign: {
+          const auto* compound = llvm::dyn_cast<CompoundAssignOperator>(binary);
+          if (compound) {
+            write_rebind(binary, reference(binary->getLHS()), false);
+          }
+          write_arithmetic(binary, compound ? compound->getComputationResultType() : binary->getType(),
+                           binary->getOpcodeStr());
+          break;
+        }
+        default:
+          break;
+        }
+      } else if (const auto* unary = llvm::dyn_cast<clang::UnaryOperator>(stmt)) {
+        if (unary->getOpcode() == clang::UO_LNot) {
+          write_null_test(unary, reference(unary->getSubExpr()), true);
+        } else if (unary->isIncrementDecrementOp() || unary->getOpcode() == clang::UO_Minus ||
+                   unary->getOpcode() == clang::UO_Not || unary->getOpcode() == clang::UO_Plus) {
+          if (unary->isIncrementDecrementOp()) {
+            write_rebind(unary, reference(unary->getSubExpr()), false);
+          }
+          write_arithmetic(unary, unary->getType(), clang::UnaryOperator::getOpcodeStr(unary->getOpcode()));
+        }
+      } else if (const auto* returned = llvm::dyn_cast<clang::ReturnStmt>(stmt)) {
+        write_escape(stmt, returned->getRetValue());
+      } else if (const auto* expr = llvm::dyn_cast<clang::Expr>(stmt);
+                 expr && conditions.contains(expr)) {
+        write_null_test(expr, reference(expr), false);
+      }
+      auto children = stmt->children();
+      auto start = pending.size();
+      pending.insert(pending.end(), children.begin(), children.end());
+      std::reverse(pending.begin() + start, pending.end());
     }
   }
 
@@ -257,7 +542,9 @@ private:
           std::string name = callee->getNameAsString();
           std::string target;
           if (name == "malloc" || name == "calloc" || name == "realloc") {
-            target = allocation_target(context, *call);
+            if (const auto* binding = allocation_target(context, *call)) {
+              target = binding->getNameAsString();
+            }
           } else if (call->getNumArgs() > 0) {
             if (auto* ref = llvm::dyn_cast<clang::DeclRefExpr>(call->getArg(0)->IgnoreParenImpCasts())) {
               target = ref->getNameInfo().getAsString();

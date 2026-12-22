@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use oxidise_analysis::{AnalysisReport, EvidenceTier, analyse_bundle};
-use oxidise_ir::codec;
+use oxidise_ir::{IrBundle, codec};
 use oxidise_store::Store;
 use serde_json::{Value, json};
 
@@ -16,12 +16,20 @@ pub(super) fn run(ir: &Path, store: Option<&Path>, dry_run: bool) -> Result<Repo
     let bytes = fs::read(ir).with_context(|| format!("reading IR bundle {}", ir.display()))?;
     let bundle =
         codec::from_json(&bytes).with_context(|| format!("decoding IR bundle {}", ir.display()))?;
-    let analysis = analyse_bundle(&bundle)?;
+    from_bundle(&bundle, store, dry_run)
+}
+
+pub(super) fn from_bundle(
+    bundle: &IrBundle,
+    store: Option<&Path>,
+    dry_run: bool,
+) -> Result<Report> {
+    let analysis = analyse_bundle(bundle)?;
     let stored_bundle = store
         .filter(|_| !dry_run)
         .map(|root| {
             let store = Store::open(&root.join("oxidise.sqlite"), &root.join("blobs"))?;
-            store.put_bundle(&bundle)
+            store.put_bundle(bundle)
         })
         .transpose()?;
     Ok(Report {

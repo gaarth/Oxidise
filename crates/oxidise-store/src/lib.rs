@@ -279,6 +279,7 @@ mod tests {
                 }],
                 lifts: vec![],
                 unsafe_blocks: vec![],
+                source_facts: None,
             }],
             structs: vec![],
             includes: vec![],

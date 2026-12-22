@@ -7,6 +7,8 @@ use std::collections::HashSet;
 use oxidise_ir::{Function, IrBundle, MemoryOp, PointerKind};
 use thiserror::Error;
 
+mod source;
+
 /// Analysis failure. A schema mismatch is not treated as an empty result.
 #[derive(Debug, Error)]
 pub enum AnalysisError {
@@ -51,13 +53,14 @@ pub struct AnalysisReport {
     pub skipped_failed_units: Vec<String>,
 }
 
-/// Runs alloc/free, nullability, buffer pairing, and the arithmetic-site gap.
+/// Runs allocation, nullability, buffer, and arithmetic analyses.
 pub fn analyse_bundle(bundle: &IrBundle) -> Result<AnalysisReport, AnalysisError> {
     bundle
         .check_version()
         .map_err(|err| AnalysisError::Schema {
             detail: err.to_string(),
         })?;
+    let helpers = source::direct_free_helpers(bundle);
     let mut evidence = Vec::new();
     let mut skipped_failed_units = Vec::new();
     for unit in &bundle.units {
@@ -66,7 +69,11 @@ pub fn analyse_bundle(bundle: &IrBundle) -> Result<AnalysisReport, AnalysisError
             continue;
         }
         for function in &unit.functions {
-            evidence.extend(analyse_function(function));
+            if let Some(sites) = &function.source_facts {
+                evidence.extend(source::analyse(function, sites, &helpers));
+            } else {
+                evidence.extend(analyse_function(function));
+            }
         }
     }
     Ok(AnalysisReport {
@@ -77,6 +84,9 @@ pub fn analyse_bundle(bundle: &IrBundle) -> Result<AnalysisReport, AnalysisError
 
 /// Analyses one function. Every pointer gets a fact. Unknown is a finished annotation.
 pub fn analyse_function(function: &Function) -> Vec<Evidence> {
+    if let Some(sites) = &function.source_facts {
+        return source::analyse(function, sites, &HashSet::new());
+    }
     let mut evidence = Vec::new();
     evidence.extend(alloc_free(function));
     evidence.extend(nullability(function));
@@ -252,6 +262,7 @@ mod tests {
             pointers,
             lifts: vec![],
             unsafe_blocks: vec![],
+            source_facts: None,
         }
     }
 

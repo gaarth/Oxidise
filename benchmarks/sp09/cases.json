@@ -1,0 +1,12 @@
+{
+  "rotate": ["return (x << 8) | (x >> 24);", "0x12345678u", "0x34567812u"],
+  "saturate": ["return x > 64 ? 64 : x;", "200u", "64u"],
+  "sum": ["uint32_t result = 0; for (uint32_t i = 0; i < x; ++i) result += i; return result;", "9u", "36u"],
+  "table": ["static const uint32_t weights[] = {2, 3, 5, 7}; return weights[x % 4];", "6u", "5u"],
+  "record": ["struct Pair { uint32_t first; uint32_t second; }; struct Pair p = {x, 4}; return p.first * p.second;", "12u", "48u"],
+  "dispatch": ["switch (x) { case 0: return 1; case 1: return 3; default: return 9; }", "1u", "3u"],
+  "array": ["uint32_t a[3] = {x, x + 1, x + 2}; return a[0] + a[2];", "6u", "14u"],
+  "guard": ["const uint32_t *p = x ? &x : 0; return p ? *p : 5;", "0u", "5u"],
+  "loop": ["uint32_t n = 0; while (x > 0) { n += x & 1; x >>= 1; } return n;", "13u", "3u"],
+  "product": ["uint32_t result = 1; do { result *= x; } while (x > 1 && --x); return result;", "5u", "120u"]
+}

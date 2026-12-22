@@ -1,11 +1,13 @@
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use clap::ValueEnum;
 use oxidise_report::{
-    BandThresholds, BuildStatus, DecisionRecord, RenderedReport, ReportInput, render,
+    BandThresholds, BuildStatus, DecisionRecord, RenderedReport, ReportInput, SCHEMA_VERSION,
+    Verification, render,
 };
 use oxidise_store::read_record_history;
+use serde::Deserialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(super) enum Format {
@@ -15,6 +17,16 @@ pub(super) enum Format {
 }
 
 pub(super) fn run(record: &str, store: &Path, format: Format) -> Result<String> {
+    let sealed = read_record(record, store)?;
+    let input = ReportInput {
+        module: sealed.module.clone(),
+        not_verified: not_verified(&sealed),
+        records: vec![sealed],
+    };
+    Ok(pick(render(&input)?, format))
+}
+
+fn read_record(record: &str, store: &Path) -> Result<DecisionRecord> {
     let db = store.join("oxidise.sqlite");
     let history = read_record_history(&db, record)
         .with_context(|| format!("reading record {record} from {}", db.display()))?;
@@ -23,13 +35,51 @@ pub(super) fn run(record: &str, store: &Path, format: Format) -> Result<String> 
         .with_context(|| format!("record {record} has no stored rows"))?;
     let parsed: DecisionRecord = serde_json::from_str(latest)
         .with_context(|| format!("decoding the latest row of record {record}"))?;
-    let sealed = parsed.seal(BandThresholds::default())?;
-    let input = ReportInput {
-        module: sealed.module.clone(),
-        not_verified: not_verified(&sealed),
-        records: vec![sealed],
-    };
-    Ok(pick(render(&input)?, format))
+    ensure!(
+        parsed.id == record && parsed.schema_version == SCHEMA_VERSION,
+        "stored record ID or schema does not match the run index"
+    );
+    Ok(parsed.seal(BandThresholds::default())?)
+}
+
+#[derive(Deserialize)]
+pub(super) struct Run {
+    project: String,
+    records: Vec<String>,
+    pub accepted: bool,
+    pub verification: Verification,
+}
+
+impl Run {
+    pub fn open(output: &Path) -> Result<Self> {
+        let file = output.join("result.json");
+        serde_json::from_slice(&std::fs::read(&file)?)
+            .with_context(|| format!("reading persisted project run {}", file.display()))
+    }
+
+    pub fn render(self, output: &Path, format: Format) -> Result<String> {
+        let records = self
+            .records
+            .iter()
+            .map(|id| read_record(id, output))
+            .collect::<Result<Vec<_>>>()?;
+        let mut limits = Vec::new();
+        for (name, check) in &self.verification.checks {
+            limits.push(format!(
+                "{name}: {} ({})",
+                check.status.label(),
+                check.detail
+            ));
+        }
+        Ok(pick(
+            render(&ReportInput {
+                module: self.project,
+                records,
+                not_verified: limits,
+            })?,
+            format,
+        ))
+    }
 }
 
 fn not_verified(record: &DecisionRecord) -> Vec<String> {
@@ -39,9 +89,11 @@ fn not_verified(record: &DecisionRecord) -> Vec<String> {
         BuildStatus::Fail => limits.push("the build gate failed".to_string()),
         BuildStatus::NotRun => limits.push("the build gate was not run".to_string()),
     }
-    limits.push(
+    if record.verification.checks.is_empty() {
+        limits.push(
         "schema 1.0.0 records only the build gate; original tests, differential, sanitizer, and layout results are not in this report".to_string(),
     );
+    }
     limits
 }
 

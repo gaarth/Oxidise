@@ -108,6 +108,108 @@ pub struct Function {
     pub lifts: Vec<Lift>,
     /// Residual unsafe sites.
     pub unsafe_blocks: Vec<UnsafeBlock>,
+    /// Source evidence emitted by newer frontends. Absent in legacy bundles.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_facts: Option<Vec<SourceFact>>,
+}
+
+/// An observation in the C AST and its containing control-flow block, when available.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceFact {
+    /// Position of the expression.
+    pub location: SourceLocation,
+    /// CFG block id. Missing when the expression cannot be assigned uniquely.
+    pub block: Option<String>,
+    /// The observation supplied by the frontend.
+    pub observation: Observation,
+}
+
+/// A reference to a C declaration, identified by the canonical declarator location and name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Declaration {
+    /// Identifier spelled in the C source.
+    pub name: String,
+    /// Position of the canonical declarator.
+    pub location: SourceLocation,
+}
+
+/// Semantics of the promoted result type of an arithmetic expression.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ArithmeticType {
+    /// Modulo arithmetic for unsigned integer operators.
+    Unsigned,
+    /// Signed integer operators can produce undefined behavior.
+    Signed,
+    /// A non-integer or unresolved type.
+    Other,
+}
+
+/// Source observations retained for analysis. Absent references are unresolved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Observation {
+    /// Declaration identity for a pointer parameter.
+    Parameter {
+        /// Index in the function signature.
+        index: usize,
+        /// Parameter declaration.
+        pointer: Declaration,
+    },
+    /// An ownership-relevant use whose resulting alias cannot be resolved.
+    Escape {
+        /// Pointer whose ownership became unknown.
+        pointer: Declaration,
+    },
+    /// A pointer binding changes independently of an allocation call.
+    Rebind {
+        /// Pointer declaration being assigned.
+        pointer: Declaration,
+        /// True when the assigned value is explicitly null.
+        null: bool,
+    },
+    /// A direct or indirect call and its pointer arguments.
+    Call {
+        /// Direct callee, when known.
+        callee: Option<String>,
+        /// Local binding of an allocation result, when resolved.
+        result: Option<Declaration>,
+        /// Pointer-valued arguments. An unresolved expression is a null entry.
+        pointers: Vec<Option<Declaration>>,
+    },
+    /// A pointer is compared with null or converted to a condition.
+    NullTest {
+        /// The compared pointer.
+        pointer: Declaration,
+        /// True if the expression evaluates to true for a null pointer.
+        true_when_null: bool,
+        /// Reachable true edge if this condition is a CFG terminator.
+        true_edge: Option<String>,
+        /// Reachable false edge if this condition is a CFG terminator.
+        false_edge: Option<String>,
+    },
+    /// Indexed pointer access, with a syntactically matching loop bound when available.
+    Index {
+        /// Indexed pointer or array.
+        buffer: Option<Declaration>,
+        /// Declaration used for the subscript.
+        index: Option<Declaration>,
+        /// Declaration used as the exclusive bound of a matching loop.
+        length: Option<Declaration>,
+    },
+    /// An arithmetic expression and its promoted result type.
+    Arithmetic {
+        /// Source operator spelling.
+        operator: String,
+        /// Promoted result type spelling.
+        type_name: String,
+        /// Semantics of the promoted type.
+        arithmetic_type: ArithmeticType,
+        /// Width in bits for integer results.
+        bits: Option<u32>,
+    },
 }
 
 /// A struct and its fields.
@@ -363,6 +465,7 @@ mod tests {
             }],
             lifts: vec![],
             unsafe_blocks: vec![],
+            source_facts: None,
         };
         seal(TranslationUnit {
             id: id::stable_id("tu", name, &format!("{name}.c"), line, 1),
@@ -380,7 +483,7 @@ mod tests {
 
     #[test]
     fn ids_match_across_two_calls() {
-        let file = "café.c";
+        let file = "cafÃƒÆ’Ã‚Â©.c";
         let first = id::stable_id("function", "demo", file, 3, 1);
         let second = id::stable_id("function", "demo", file, 3, 1);
         assert_eq!(first, second);

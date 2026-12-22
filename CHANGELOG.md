@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Capture located Clang evidence and run it through the project analysis and SQLite store.
+- Migrate captured C modules and persist mixed tests, sanitizer, differential, and layout outcomes.
+- Evaluate prepared project manifests against the direct C2Rust baseline.
+
 - Generate a compilation database when initializing a CMake project without one.
 - Show review actions, evidence, locations, and build outcomes in human reports.
 - Render a stored Decision Record from `oxidise report --record`.

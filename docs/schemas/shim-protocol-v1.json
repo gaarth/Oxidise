@@ -22,7 +22,15 @@
         "failure": { "type": ["string", "null"] },
         "includes": { "type": "array", "items": { "type": "string" } },
         "gnu_flags": { "type": "array", "items": { "type": "string" } },
-        "functions": { "type": "array" },
+        "functions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source_facts": { "$ref": "ir-1.0.0.json#/$defs/sourceFacts" }
+            }
+          }
+        },
         "structs": { "type": "array" }
       }
     }

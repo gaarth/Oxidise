@@ -108,6 +108,7 @@ fn sample_function() -> oxidise_ir::Function {
         pointers: vec![],
         lifts: vec![],
         unsafe_blocks: vec![],
+        source_facts: None,
     }
 }
 
@@ -126,19 +127,7 @@ pub fn bench() -> Result<BenchReport> {
     lines.push("test rate: not measured".to_string());
     lines.push("unsafe density: not measured".to_string());
     lines.push("layout mismatches: not measured".to_string());
-    let baseline = C2RustBackend {
-        program: PathBuf::from("c2rust"),
-    };
-    let probe = baseline.translate(&oxidise_l0::TranslateRequest {
-        compile_commands: PathBuf::from("compile_commands.json"),
-        project_root: PathBuf::from("."),
-        sources: vec![PathBuf::from("missing.c")],
-        out_dir: PathBuf::from("out"),
-    });
-    match probe {
-        Ok(_) => lines.push(format!("baseline c2rust {C2RUST_COMMIT}: recorded")),
-        Err(err) => lines.push(format!("baseline c2rust {C2RUST_COMMIT}: {err}")),
-    }
+    lines.push(format!("baseline c2rust {C2RUST_COMMIT}: not measured"));
     Ok(BenchReport {
         text: lines.join("\n"),
     })
@@ -146,15 +135,27 @@ pub fn bench() -> Result<BenchReport> {
 
 /// Layout probe plus the pinned engine. The engine error is returned, not treated as success.
 pub fn walking_skeleton(dir: &Path) -> Result<()> {
-    cargo_check_layout(dir).context("FR-L0-003")?;
+    cargo_check_layout(&dir.join("layout")).context("FR-L0-003")?;
+    let source = dir.join("demo.c");
+    fs::write(
+        &source,
+        "int oxidise_demo(int input) { return input + 1; }\n",
+    )?;
+    let database = serde_json::json!([{
+        "directory": dir,
+        "file": source,
+        "arguments": ["clang", "-c", source],
+    }]);
+    let commands = dir.join("compile_commands.json");
+    fs::write(&commands, serde_json::to_vec(&database)?)?;
     let backend = C2RustBackend {
         program: PathBuf::from("c2rust"),
     };
     backend
         .translate(&oxidise_l0::TranslateRequest {
-            compile_commands: dir.join("compile_commands.json"),
+            compile_commands: commands,
             project_root: dir.to_path_buf(),
-            sources: vec![dir.join("demo.c")],
+            sources: vec![source],
             out_dir: dir.join("out"),
         })
         .map(|_| ())

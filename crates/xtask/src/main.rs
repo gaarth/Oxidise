@@ -25,7 +25,7 @@ fn dispatch(args: Vec<String>) -> Result<()> {
         }
         Some("build-shim") => build_shim(),
         Some("fetch-c2rust") => fetch_c2rust(),
-        Some("sp09") => sp09(),
+        Some("sp09") => sp09(&args[1..]),
         Some(other) => bail!("unknown xtask command `{other}`"),
     }
 }
@@ -132,10 +132,31 @@ fn fetch_c2rust() -> Result<()> {
     Ok(())
 }
 
-fn sp09() -> Result<()> {
-    bail!(
-        "SP-09 (FR-L0-006): c2rust {C2RUST_COMMIT} has no measured go/no-go; the pin was not built in this workspace"
-    );
+fn sp09(args: &[String]) -> Result<()> {
+    if args.is_empty() {
+        bail!(
+            "SP-09 (FR-L0-006): provide --manifest for paired measurement of c2rust {C2RUST_COMMIT}"
+        );
+    }
+    let status = Command::new(env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(workspace_root())
+        .args([
+            "run",
+            "--locked",
+            "--offline",
+            "-q",
+            "-p",
+            "oxidise",
+            "--",
+            "bench",
+        ])
+        .args(args)
+        .status()
+        .context("starting the SP-09 paired evaluator")?;
+    if !status.success() {
+        bail!("SP-09 evaluator exited with {status}");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -155,7 +176,7 @@ mod tests {
 
     #[test]
     fn sp09_refuses_to_invent_a_rate() {
-        let err = sp09().unwrap_err().to_string();
+        let err = sp09(&[]).unwrap_err().to_string();
         assert!(err.contains("SP-09"));
         assert!(err.contains("e9ccd715"));
         assert!(!err.contains('%'));

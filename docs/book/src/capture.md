@@ -46,3 +46,14 @@ The JSON contains the evidence and the IDs of any failed translation units skipp
 ```sh
 cargo run -p oxidise -- --json analyze --ir "$ir" --store "$store"
 ```
+
+## Render a saved Decision Record
+
+If your store already contains Decision Records, pass its directory and the record ID to render the latest saved row. This reads an existing store. It does not run the migration or verification stages.
+
+```sh
+store=/workspaces/example-c-library/.oxidise
+cargo run -p oxidise -- report --store "$store" --record YOUR_RECORD_ID --format md --dry-run
+```
+
+The Markdown is printed to stdout. Choose `--format json` or `--format html` for the same record in another format. The report reads the store without writing whether or not `--dry-run` is set. A missing store or record returns an error.

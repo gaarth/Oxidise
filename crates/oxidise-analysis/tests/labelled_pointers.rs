@@ -53,6 +53,7 @@ fn frontend_shaped_function(id: &str, pointer: &str, hint: &str) -> Function {
         }],
         lifts: vec![],
         unsafe_blocks: vec![],
+        source_facts: None,
     }
 }
 

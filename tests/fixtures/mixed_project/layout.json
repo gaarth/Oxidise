@@ -1,0 +1,11 @@
+{
+  "headers": ["packet.h"],
+  "types": [
+    {
+      "id": "packet",
+      "c_type": "struct packet",
+      "rust_type": "rust::src::packet::packet",
+      "fields": ["tag", "value"]
+    }
+  ]
+}

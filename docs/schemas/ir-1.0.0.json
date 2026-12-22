@@ -13,6 +13,35 @@
     }
   },
   "$defs": {
+    "sourceFacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["location", "block", "observation"],
+        "properties": {
+          "location": { "$ref": "#/$defs/sourceLocation" },
+          "block": { "type": ["string", "null"] },
+          "observation": {
+            "type": "object",
+            "required": ["kind"],
+            "properties": {
+              "kind": { "enum": ["parameter", "escape", "rebind", "call", "null_test", "index", "arithmetic"] }
+            }
+          }
+        }
+      }
+    },
+    "sourceLocation": {
+      "type": "object",
+      "required": ["file", "line", "column"],
+      "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 }
+      }
+    },
     "unit": {
       "type": "object",
       "additionalProperties": false,
@@ -21,7 +50,10 @@
         "id": { "type": "string" },
         "path": { "type": "string" },
         "failure": { "type": ["string", "null"] },
-        "functions": { "type": "array" },
+        "functions": {
+          "type": "array",
+          "items": { "type": "object", "properties": { "source_facts": { "$ref": "#/$defs/sourceFacts" } } }
+        },
         "structs": { "type": "array" },
         "includes": { "type": "array", "items": { "type": "string" } },
         "gnu_flags": { "type": "array", "items": { "type": "string" } },

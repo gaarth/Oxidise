@@ -2,6 +2,8 @@
 
 #![deny(missing_docs)]
 
+pub mod source;
+
 use std::fs;
 use std::path::Path;
 
@@ -272,6 +274,7 @@ mod tests {
             }],
             lifts: vec![],
             unsafe_blocks: vec![bare_unsafe("u0")],
+            source_facts: None,
         }
     }
 

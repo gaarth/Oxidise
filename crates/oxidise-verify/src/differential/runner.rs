@@ -14,6 +14,122 @@ const INPUT_BYTES: usize = 1024 * 1024;
 const OUTPUT_BYTES: usize = 64 * 1024;
 static NEXT_CONTAINER: AtomicU64 = AtomicU64::new(0);
 
+pub(super) fn run_workspace(
+    image: &str,
+    project: &Path,
+    stage: &Path,
+    workdir: &str,
+    args: &[String],
+    timeout: Duration,
+) -> Result<std::process::Output, ProbeFailure> {
+    let endpoint = prepare_runtime(image)?;
+    let name = container_name()?;
+    let project_mount = workspace_mount(project, "/project", true)?;
+    let stage_mount = workspace_mount(stage, "/stage", false)?;
+    let user = workspace_user(stage)?;
+    let mut create = docker(&endpoint);
+    create.args([
+        "create",
+        "--name",
+        &name,
+        "--pull=never",
+        "--network=none",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--user",
+        &user,
+        "--memory=2g",
+        "--memory-swap=2g",
+        "--pids-limit=128",
+        "--cpus=2",
+        "--log-driver=none",
+        "--no-healthcheck",
+        "--workdir",
+        workdir,
+        "--tmpfs=/tmp:rw,nosuid,nodev,size=768m",
+        "--env=CARGO_NET_OFFLINE=true",
+        "--env=CARGO_HOME=/tmp/cargo",
+        "--env=CARGO_TARGET_DIR=/stage/cargo-target",
+        "--mount",
+        &project_mount,
+        "--mount",
+        &stage_mount,
+    ]);
+    clear_proxies(&mut create);
+    let (program, arguments) = args
+        .split_first()
+        .ok_or_else(|| ProbeFailure::Setup("workspace command is empty".into()))?;
+    create.args(["--entrypoint", program, image]);
+    create.args(arguments);
+    if let Err(err) = run_control(create) {
+        remove_container(&endpoint, &name)?;
+        return Err(err);
+    }
+    let mut start = docker(&endpoint);
+    start.args(["start", "--attach", &name]);
+    let result = run_command(start, &[], timeout, 64 * 1024 * 1024);
+    remove_container(&endpoint, &name)?;
+    let output = result?;
+    Ok(std::process::Output {
+        status: output.status,
+        stdout: output.stdout,
+        stderr: output.stderr,
+    })
+}
+
+fn workspace_mount(path: &Path, target: &str, readonly: bool) -> Result<String, ProbeFailure> {
+    if !path.is_dir() {
+        return Err(ProbeFailure::Setup("expected a workspace directory".into()));
+    }
+    let source = mount_source(path)?;
+    let mode = if readonly { ",readonly" } else { "" };
+    Ok(format!("type=bind,src={source},dst={target}{mode}"))
+}
+
+fn mount_source(path: &Path) -> Result<&str, ProbeFailure> {
+    let source = path
+        .to_str()
+        .filter(|text| path.is_absolute() && !text.contains([',', '"', '\r', '\n']))
+        .ok_or_else(|| ProbeFailure::Setup("expected an absolute local mount path".into()))?;
+    #[cfg(windows)]
+    {
+        let source = source.strip_prefix(r"\\?\").unwrap_or(source);
+        if !source.as_bytes().get(1).is_some_and(|byte| *byte == b':') {
+            return Err(ProbeFailure::Setup("expected a local drive mount".into()));
+        }
+        Ok(source)
+    }
+    #[cfg(not(windows))]
+    Ok(source)
+}
+
+#[cfg(unix)]
+fn workspace_user(stage: &Path) -> Result<String, ProbeFailure> {
+    use std::os::unix::fs::MetadataExt;
+    let owner = stage
+        .metadata()
+        .map_err(|err| ProbeFailure::Setup(err.to_string()))?;
+    if owner.uid() == 0 || owner.gid() == 0 {
+        Ok("65534:65534".into())
+    } else {
+        Ok(format!("{}:{}", owner.uid(), owner.gid()))
+    }
+}
+
+#[cfg(not(unix))]
+fn workspace_user(_stage: &Path) -> Result<String, ProbeFailure> {
+    Ok("65534:65534".into())
+}
+
+fn clear_proxies(command: &mut Command) {
+    // Docker otherwise supplies proxy settings from client configuration.
+    for scheme in ["http", "https", "no", "ftp", "all"] {
+        command.arg(format!("--env={scheme}_proxy="));
+        command.arg(format!("--env={}_PROXY=", scheme.to_ascii_uppercase()));
+    }
+}
+
 /// Reason that a paired case could not be compared.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ProbeFailure {
@@ -46,7 +162,10 @@ pub(super) fn run_probe(
 ) -> Result<Vec<u8>, ProbeFailure> {
     validate_probe(executable, input)?;
     let name = container_name()?;
-    let mount = format!("type=bind,src={},dst=/probe,readonly", executable.display());
+    let mount = format!(
+        "type=bind,src={},dst=/probe,readonly",
+        mount_source(executable)?
+    );
     let mut create = docker(endpoint);
     create.args([
         "create",
@@ -70,11 +189,7 @@ pub(super) fn run_probe(
         &mount,
         "--entrypoint=/probe",
     ]);
-    // Docker supplies proxy settings from client config for environment keys left unset.
-    for scheme in ["http", "https", "no", "ftp", "all"] {
-        create.arg(format!("--env={scheme}_proxy="));
-        create.arg(format!("--env={}_PROXY=", scheme.to_ascii_uppercase()));
-    }
+    clear_proxies(&mut create);
     create.arg(image);
     if let Err(err) = run_control(create) {
         remove_container(endpoint, &name)?;

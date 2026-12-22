@@ -66,7 +66,19 @@
       "additionalProperties": false,
       "required": ["build"],
       "properties": {
-        "build": { "enum": ["pass", "fail", "not run"] }
+        "build": { "enum": ["pass", "fail", "not run"] },
+        "checks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status", "detail"],
+            "properties": {
+              "status": { "enum": ["pass", "fail", "incomplete", "not_run", "not_applicable"] },
+              "detail": { "type": "string" }
+            }
+          }
+        }
       }
     },
     "rule": {
