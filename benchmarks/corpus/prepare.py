@@ -90,10 +90,21 @@ def main():
     manifest = tomllib.loads((root / "manifest.toml").read_text())
     entries = {entry["id"]: entry for entry in manifest["project"]}
     recipes = manifest["recipe"]
-    for name in args.projects or recipes:
+    selected = args.projects or recipes
+    for name in selected:
         if name not in recipes:
             parser.error(f"no preparation recipe for {name}")
         prepare(root, entries[name], recipes[name], args.upstreams)
+    if "http-parser" in selected:
+        # C2Rust emits this dependency for C bitfields. Cache it before bench goes offline.
+        with tempfile.TemporaryDirectory() as scratch_dir:
+            project = Path(scratch_dir)
+            (project / "lib.rs").touch()
+            (project / "Cargo.toml").write_text(
+                '[package]\nname = "corpus-bitfields-cache"\nversion = "0.0.0"\n'
+                '[lib]\npath = "lib.rs"\n[dependencies]\nc2rust-bitfields = "=0.22.1"\n'
+            )
+            subprocess.run(["cargo", "+nightly-2023-04-15", "fetch"], cwd=project, check=True)
 
 
 if __name__ == "__main__":

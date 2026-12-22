@@ -16,7 +16,10 @@
         "valueint",
         "valuedouble",
         "string"
-      ]
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      }
     },
     {
       "id": "cJSON_Hooks",

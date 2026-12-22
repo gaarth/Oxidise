@@ -30,7 +30,7 @@ CMake projects link the Rust archive when `OXIDISE_USE_RUST` is enabled and use 
 
 ## ABI layout
 
-Pass a project-relative JSON inventory to `--layout`. The inventory names headers, optional include directories, and C and Rust type paths with a field list for each type. The probes compile and run in the selected environment.
+Pass a project-relative JSON inventory to `--layout`. The inventory names headers, optional include directories, and C and Rust type paths with a field list for each type. Use `rust_fields` to map a listed C field to a renamed Rust field. The probes compile and run in the selected environment.
 
 ```json
 {

@@ -6,7 +6,8 @@ oxidise bench --tier A,B
 ```
 
 Preparation fetches the exact commits in the manifest using Git and Python
-3.12 or later. The project entries give the SPDX licence, selected C
+3.12 or later. It also caches the bitfield crate emitted by C2Rust using
+its pinned Rust nightly. The project entries give the SPDX licence, selected C
 translation units, and build and test commands. The recipes declare which
 licence and source files to extract and which tests to run. Preparation
 keeps the extracted files under `prepared/`; jsmn and inih already ship with

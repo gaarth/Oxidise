@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -26,6 +26,8 @@ struct Item {
     c_type: String,
     rust_type: String,
     fields: Vec<String>,
+    #[serde(default)]
+    rust_fields: BTreeMap<String, String>,
 }
 
 pub(in crate::project) fn measure(
@@ -105,15 +107,23 @@ pub(in crate::project) fn measure(
             "println!(\"{{}} {{}}\", std::mem::size_of::<{rust_type}>(), std::mem::align_of::<{rust_type}>());"
         )?;
         let mut fields = BTreeSet::new();
+        ensure!(
+            item.rust_fields
+                .keys()
+                .all(|field| item.fields.contains(field)),
+            "Rust field aliases must refer to fields included in the inventory"
+        );
         for field in &item.fields {
             ensure!(
                 identifier(field) && fields.insert(field),
                 "invalid or duplicate ABI field ID"
             );
+            let rust_field = item.rust_fields.get(field).unwrap_or(field);
+            ensure!(identifier(rust_field), "invalid Rust field name");
             writeln!(c, "printf(\"%zu\\n\", offsetof({c_type}, {field}));")?;
             writeln!(
                 rust_code,
-                "println!(\"{{}}\", {{ let value = std::mem::MaybeUninit::<{rust_type}>::uninit(); let base = value.as_ptr(); /* SAFETY: projecting this field does not read the aligned allocation. */ let field = unsafe {{ std::ptr::addr_of!((*base).{field}) }}; field as usize - base as usize }});"
+                "println!(\"{{}}\", {{ let value = std::mem::MaybeUninit::<{rust_type}>::uninit(); let base = value.as_ptr(); /* SAFETY: projecting this field does not read the aligned allocation. */ let field = unsafe {{ std::ptr::addr_of!((*base).{rust_field}) }}; field as usize - base as usize }});"
             )?;
         }
     }
