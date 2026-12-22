@@ -1,4 +1,5 @@
 OXIDISE_SOURCE ?= .
+test_runner = timeout --kill-after=5s 30s
 
 ifeq ($(OXIDISE_USE_RUST),1)
   implementation = $(OXIDISE_RUST_LIBRARY)

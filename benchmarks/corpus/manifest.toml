@@ -412,7 +412,7 @@ tests = ["probe.c"]
 files = ["LICENSE", "parson.c", "parson.h", "tests.c", "tests"]
 tests = ["tests.c"]
 flags = ["-DTESTS_MAIN"]
-run = "cd \"$(OXIDISE_SOURCE)\" && \"$(abspath corpus-test)\" > \"$(abspath test-output.txt)\" && grep -Fx \"Tests failed: 0\" \"$(abspath test-output.txt)\""
+run = "cd \"$(OXIDISE_SOURCE)\" && $(test_runner) \"$(abspath corpus-test)\" > \"$(abspath test-output.txt)\" && grep -Fx \"Tests failed: 0\" \"$(abspath test-output.txt)\""
 
 [[skipped]]
 candidate = "kokke/tiny-AES-c"

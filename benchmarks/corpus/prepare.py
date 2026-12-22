@@ -68,7 +68,7 @@ def prepare(root, entry, recipe, upstreams):
             "c_support": " ".join(recipe.get("support", [])),
             "test_sources": " ".join(recipe["tests"]),
             "project_flags": make_flags,
-            "test_command": recipe.get("run", "./corpus-test"),
+            "test_command": recipe.get("run", "$(test_runner) ./corpus-test"),
         }
         prefix = "".join(f"{key} = {value}\n" for key, value in make_vars.items())
         (project / "Makefile").write_text(prefix + (root / "project.mk").read_text())
@@ -95,14 +95,15 @@ def main():
         if name not in recipes:
             parser.error(f"no preparation recipe for {name}")
         prepare(root, entries[name], recipes[name], args.upstreams)
-    if "http-parser" in selected:
-        # C2Rust emits this dependency for C bitfields. Cache it before bench goes offline.
+    if {"http-parser", "json.h", "lz4", "zlib"}.intersection(selected):
+        # C2Rust puts these dependencies in its generated Cargo manifests.
         with tempfile.TemporaryDirectory() as scratch_dir:
             project = Path(scratch_dir)
             (project / "lib.rs").touch()
             (project / "Cargo.toml").write_text(
-                '[package]\nname = "corpus-bitfields-cache"\nversion = "0.0.0"\n'
-                '[lib]\npath = "lib.rs"\n[dependencies]\nc2rust-bitfields = "=0.22.1"\n'
+                '[package]\nname = "corpus-runtime-cache"\nversion = "0.0.0"\n'
+                '[lib]\npath = "lib.rs"\n[dependencies]\n'
+                'c2rust-bitfields = "=0.22.1"\nc2rust-asm-casts = "=0.22.1"\nlibc = "0.2"\n'
             )
             subprocess.run(["cargo", "+nightly-2023-04-15", "fetch"], cwd=project, check=True)
 

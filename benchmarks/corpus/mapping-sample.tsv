@@ -1,0 +1,51 @@
+tier	project	function	C location	Rust location	result	basis
+A	cJSON	print_string_ptr	cJSON.c:954	rust/src/cJSON.rs:974	Match	Both declarations name the sampled function
+A	jsmn	jsmn_parse_primitive	jsmn.h:135	unmapped	Miss	No mapped Rust declaration
+A	json.h	json_parse_ex	json.h:2177	unmapped	Miss	No mapped Rust declaration
+A	log.c	unlock	src/log.c:89	rust/src/log.rs:195	Match	Both declarations name the sampled function
+A	map	map_addnode	src/map.c:51	rust/src/map.rs:90	Match	Both declarations name the sampled function
+A	tiny-bignum-c	bignum_is_zero	bn.c:488	rust/src/bn.rs:967	Match	Both declarations name the sampled function
+A	tiny-regex-c	matchmetachar	re.c:331	rust/src/re.rs:355	Match	Both declarations name the sampled function
+A	tinyexpr	divide	tinyexpr.c:250	rust/src/tinyexpr.rs:681	Match	Both declarations name the sampled function
+A	utf8.h	utf8nlen	utf8.h:623	unmapped	Miss	No mapped Rust declaration
+A	vec	vec_reserve_po2_	src/vec.c:36	rust/src/vec.rs:55	Match	Both declarations name the sampled function
+A	cJSON	cJSON_SetValuestring	cJSON.c:435	rust/src/cJSON.rs:406	Match	Both declarations name the sampled function
+A	jsmn	jsmn_fill_token	jsmn.h:124	unmapped	Miss	No mapped Rust declaration
+A	json.h	json_get_number_size	json.h:1252	unmapped	Miss	No mapped Rust declaration
+A	log.c	log_set_quiet	src/log.c:110	rust/src/log.rs:216	Match	Both declarations name the sampled function
+A	map	map_get_	src/map.c:127	rust/src/map.rs:196	Match	Both declarations name the sampled function
+A	tiny-bignum-c	bignum_and	bn.c:422	rust/src/bn.rs:792	Match	Both declarations name the sampled function
+A	tiny-regex-c	matchrange	re.c:307	rust/src/re.rs:329	Match	Both declarations name the sampled function
+A	tinyexpr	not_equal	tinyexpr.c:259	rust/src/tinyexpr.rs:726	Match	Both declarations name the sampled function
+A	utf8.h	utf8nvalid	utf8.h:1323	unmapped	Miss	No mapped Rust declaration
+A	vec	vec_compact_	src/vec.c:46	rust/src/vec.rs:72	Match	Both declarations name the sampled function
+A	cJSON	cJSON_AddRawToObject	cJSON.c:2222	rust/src/cJSON.rs:2351	Match	Both declarations name the sampled function
+A	jsmn	jsmn_init	jsmn.h:456	unmapped	Miss	No mapped Rust declaration
+A	json.h	json_write_minified_array	json.h:3131	unmapped	Miss	No mapped Rust declaration
+A	log.c	log_add_fp	src/log.c:126	rust/src/log.rs:240	Match	Both declarations name the sampled function
+A	map	map_iter_	src/map.c:171	rust/src/map.rs:267	Match	Both declarations name the sampled function
+B	hashmap.c	hashmap_xxhash3	hashmap.c:788	rust/src/hashmap.rs:1448	Match	Both declarations name the sampled function
+B	http-parser	http_errno_name	http_parser.c:2242	rust/src/http_parser.rs:6419	Match	Both declarations name the sampled function
+B	inih	ini_find_chars_or_comment	ini.c:67	rust/src/ini.rs:122	Match	Both declarations name the sampled function
+B	klib	kputsn	kstring.h:132	unmapped	Miss	No mapped Rust declaration
+B	libdeflate	adler32_generic	lib/adler32.c:106	rust/src/adler32.rs:55	Match	Both declarations name the sampled function
+B	libyaml	yaml_file_read_handler	src/api.c:275	rust/src/api.rs:1283	Match	Both declarations name the sampled function
+B	lz4	LZ4_loadDict_internal	lib/lz4.c:1816	rust/src/lz4.rs:2312	Match	Both declarations name the sampled function
+B	microui	mu_draw_text	src/microui.c:485	rust/src/microui.rs:1286	Match	Both declarations name the sampled function
+B	miniz	tinfl_decompress_mem_to_heap	miniz_tinfl.c:682	rust/src/miniz_tinfl.rs:2351	Match	Both declarations name the sampled function
+B	parson	is_valid_utf8	parson.c:400	rust/src/parson.rs:488	Match	Both declarations name the sampled function
+B	sds	hex_digit_to_int	sds.c:932	rust/src/sds.rs:1418	Match	Both declarations name the sampled function
+B	tomlc99	toml_raw_in	toml.c:1897	rust/src/toml.rs:2799	Match	Both declarations name the sampled function
+B	uriparser	uriFreeUriPathA	src/UriCommon.c:83	rust/src/UriCommon.rs:138	Match	UriDefsAnsi.h expands URI_FUNC(FreeUriPath) to uriFreeUriPathA
+B	uthash	lookup_item	adapter.c:9	rust/src/adapter.rs:67	Match	Both declarations name the sampled function
+B	zlib	crc32	crc32.c:2894	rust/src/crc32.rs:5660	Match	Both declarations name the sampled function
+B	hashmap.c	bucket_item	hashmap.c:89	rust/src/hashmap.rs:135	Match	Both declarations name the sampled function
+B	http-parser	http_parser_version	http_parser.c:2566	rust/src/http_parser.rs:6944	Match	Both declarations name the sampled function
+B	inih	ini_rstrip	ini.c:48	rust/src/ini.rs:98	Match	Both declarations name the sampled function
+B	klib	kstrtok	kstring.c:37	rust/src/kstring.rs:134	Match	Both declarations name the sampled function
+B	libdeflate	crc32_x86_pclmulqdq	lib/x86/crc32_pclmul_template.h:184	unmapped	Miss	No mapped Rust declaration
+B	libyaml	yaml_document_add_sequence	src/api.c:1245	rust/src/api.rs:3387	Match	Both declarations name the sampled function
+B	lz4	LZ4_initStream	lib/lz4.c:1783	rust/src/lz4.rs:2267	Match	Both declarations name the sampled function
+B	microui	push_layout	src/microui.c:276	rust/src/microui.rs:852	Match	Both declarations name the sampled function
+B	miniz	tdefl_init	miniz_tdef.c:1340	rust/src/miniz_tdef.rs:4459	Match	Both declarations name the sampled function
+B	parson	json_object_set_boolean	parson.c:2162	rust/src/parson.rs:3693	Match	Both declarations name the sampled function
