@@ -642,6 +642,7 @@ fn apply_lifts(
             (SourceRule::ImmutableTable, "immutable lookup table"),
             (SourceRule::SafeSignature, "remove redundant unsafe"),
             (SourceRule::IsolateRead, "FR-L1-103 unsafe isolation"),
+            (SourceRule::IsolateBody, "FR-L1-103 unsafe body isolation"),
         ] {
             if matches!(rule, SourceRule::Nullable) && !guarded.contains(function.id.as_str()) {
                 continue;

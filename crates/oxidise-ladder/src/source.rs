@@ -17,6 +17,14 @@ pub enum SourceRule {
     SafeSignature,
     /// Narrow a guarded FFI read to a justified unsafe block.
     IsolateRead,
+    /// Wrap a remaining implicit unsafe body in one justified block.
+    IsolateBody,
+}
+
+fn body_safety(name: &syn::Ident) -> String {
+    format!(
+        "// SAFETY: UNSUPPORTED_CONSTRUCT: Callers must uphold the C contract of {name}; no L1 rule proved this body safe."
+    )
 }
 
 /// Propose one rewrite of the mapped function at the given signature line.
@@ -42,6 +50,7 @@ pub fn rewrite_at(
             SourceRule::ImmutableTable => immutable_table(function, source),
             SourceRule::SafeSignature => safe_signature(function, source),
             SourceRule::IsolateRead => isolate_read(function, source),
+            SourceRule::IsolateBody => isolate_body(function, source),
         }
     });
     Ok(edit.map(|(start, end, replacement)| {
@@ -230,7 +239,8 @@ fn immutable_table(function: &ItemFn, source: &str) -> Option<(usize, usize, Str
     edit_at(source, mutable.span, String::new())
 }
 
-fn safe_signature(function: &ItemFn, source: &str) -> Option<(usize, usize, String)> {
+/// True when the body has an explicit unsafe block, a macro, or a nested function.
+fn opaque_body(function: &ItemFn) -> bool {
     use syn::visit::Visit;
 
     #[derive(Default)]
@@ -246,6 +256,36 @@ fn safe_signature(function: &ItemFn, source: &str) -> Option<(usize, usize, Stri
             self.0 = true;
         }
     }
+    let mut visit = ExplicitUnsafe::default();
+    visit.visit_block(&function.block);
+    visit.0
+}
+
+fn isolate_body(function: &ItemFn, source: &str) -> Option<(usize, usize, String)> {
+    if function.block.stmts.is_empty()
+        || opaque_body(function)
+        || function
+            .attrs
+            .iter()
+            .any(|attribute| attribute.path().is_ident("naked"))
+    {
+        return None;
+    }
+    let braces = function.block.brace_token.span;
+    let inner = source.get(
+        position(source, braces.open().start())? + 1..position(source, braces.close().start())?,
+    )?;
+    body_edit(
+        function,
+        source,
+        format!(
+            "\n    {}\n    unsafe {{{inner}}}\n",
+            body_safety(&function.sig.ident)
+        ),
+    )
+}
+
+fn safe_signature(function: &ItemFn, source: &str) -> Option<(usize, usize, String)> {
     let Safety::Unsafe(keyword) = function.sig.safety else {
         return None;
     };
@@ -259,9 +299,7 @@ fn safe_signature(function: &ItemFn, source: &str) -> Option<(usize, usize, Stri
     {
         return None;
     }
-    let mut visit = ExplicitUnsafe::default();
-    visit.visit_block(&function.block);
-    if visit.0 {
+    if opaque_body(function) {
         return None;
     }
     // Any implicit unsafe operation now causes a compiler error. The caller must gate the edit.
@@ -480,9 +518,9 @@ pub fn isolate_implicit_unsafe(source: &str) -> Result<Option<String>, syn::Erro
         }
         insertions.push((
             open + 1,
-            "\n    // SAFETY: The translated body retains the unsafe function's caller obligations.\n    unsafe {",
+            format!("\n    {}\n    unsafe {{", body_safety(&function.sig.ident)),
         ));
-        insertions.push((close, "\n    }\n"));
+        insertions.push((close, "\n    }\n".to_owned()));
     }
     if insertions.is_empty() {
         return Ok(None);
@@ -490,7 +528,7 @@ pub fn isolate_implicit_unsafe(source: &str) -> Result<Option<String>, syn::Erro
     insertions.sort_unstable_by_key(|(index, _)| std::cmp::Reverse(*index));
     let mut rewritten = source.to_owned();
     for (index, text) in insertions {
-        rewritten.insert_str(index, text);
+        rewritten.insert_str(index, &text);
     }
     Ok(Some(rewritten))
 }
@@ -732,6 +770,32 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn isolated_body_is_counted_as_a_justified_block() {
+        let source = "pub unsafe extern \"C\" fn twice(p: *const i32) -> i32 {\n    let x = *p;\n    x + x\n}\n";
+        let rewritten = rewrite_at(source, 1, SourceRule::IsolateBody)
+            .unwrap()
+            .unwrap();
+        assert!(
+            rewritten
+                .contains("UNSUPPORTED_CONSTRUCT: Callers must uphold the C contract of twice")
+        );
+        assert!(
+            rewrite_at(&rewritten, 1, SourceRule::IsolateBody)
+                .unwrap()
+                .is_none()
+        );
+        let directory =
+            std::env::temp_dir().join(format!("oxidise-isolate-body-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("lib.rs"), &rewritten).unwrap();
+        let metrics = measure(&directory).unwrap();
+        std::fs::remove_dir_all(&directory).unwrap();
+        assert_eq!(metrics.unsafe_blocks, 1);
+        assert_eq!(metrics.justified_blocks, 1);
+        assert_eq!(metrics.functions_without_isolation, 0);
     }
 
     #[test]
