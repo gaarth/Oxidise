@@ -73,6 +73,7 @@ source = "https://github.com/kokke/tiny-regex-c/tree/f2632c6d9ed25272987471cdb8b
 licence = "Unlicense"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout_not_applicable = "The regex type is opaque and the public API uses it only through a pointer."
 use_rust = true
 
 [[project]]
@@ -98,6 +99,7 @@ source = "https://github.com/rxi/vec/tree/20e84224ceb29a8f76d2b9d0ccfc547258a14e
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout_not_applicable = "The exported functions receive data and length pointers, not vector structs."
 use_rust = true
 
 [[project]]
@@ -160,6 +162,7 @@ source = "https://github.com/ebiggers/libdeflate/tree/01c8a30f8263d01ba628f8a095
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout_not_applicable = "The selected checksum functions use scalar values and byte buffers."
 use_rust = true
 
 [[project]]
@@ -296,6 +299,7 @@ source = "https://github.com/madler/zlib/tree/3a4e51569cbdf19726935cd308e69d395d
 licence = "Zlib"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout_not_applicable = "The selected checksum modules expose scalars, byte buffers, and the CRC table, with no project record layouts."
 use_rust = true
 
 [[project]]

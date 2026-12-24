@@ -299,7 +299,7 @@ fn evaluate(
             bundle.as_ref(),
         )
     } else {
-        Value::Null
+        not_applicable_layout(entry).unwrap_or(Value::Null)
     };
     score.layout.add(passed(&wrapped_layout));
     let (compared, differences) = layout_counts(&wrapped_layout);
@@ -320,9 +320,10 @@ fn evaluate(
         .and_then(|(_, metrics, _)| metrics.as_ref());
     let direct_layout = direct
         .as_ref()
-        .map_or(&Value::Null, |(_, _, layout)| layout);
-    score.direct_layout.add(passed(direct_layout));
-    let (compared, differences) = layout_counts(direct_layout);
+        .map(|(_, _, layout)| layout.clone())
+        .unwrap_or_else(|_| not_applicable_layout(entry).unwrap_or(Value::Null));
+    score.direct_layout.add(passed(&direct_layout));
+    let (compared, differences) = layout_counts(&direct_layout);
     score.direct_layout_compared_types += compared;
     score.direct_layout_differences += differences;
     if let Some(metrics) = direct_metrics {
@@ -411,8 +412,8 @@ fn measure_layout(
     rust: &Path,
     bundle: Option<&IrBundle>,
 ) -> Value {
-    if let Some(reason) = &entry.layout_not_applicable {
-        return json!({"status": "not_applicable", "detail": reason});
+    if let Some(result) = not_applicable_layout(entry) {
+        return result;
     }
     let (Some(path), Some(bundle)) = (entry.layout.as_deref(), bundle) else {
         return Value::Null;
@@ -425,6 +426,13 @@ fn measure_layout(
     })()
     .unwrap_or_else(|error| checks::failed(&error));
     json!(result)
+}
+
+fn not_applicable_layout(entry: &Entry) -> Option<Value> {
+    entry
+        .layout_not_applicable
+        .as_ref()
+        .map(|reason| json!({"status": "not_applicable", "detail": reason}))
 }
 
 fn layout_counts(check: &Value) -> (usize, usize) {
