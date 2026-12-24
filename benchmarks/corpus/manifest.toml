@@ -135,6 +135,7 @@ source = "https://github.com/sheredom/utf8.h/tree/470c80dabf32bbb92ec98aa8efe423
 licence = "Unlicense"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout_not_applicable = "The selected adapter exports text_length with a character pointer and scalar return value."
 use_rust = true
 
 [[project]]
@@ -245,6 +246,7 @@ source = "https://github.com/troydhanson/uthash/tree/a49bed0b4abb7dff16c73906dcd
 licence = "BSD-1-Clause"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout_not_applicable = "The selected adapter exports lookup_item with scalar argument and return value."
 use_rust = true
 
 [[project]]
@@ -306,6 +308,7 @@ source = "https://github.com/kgabis/parson/tree/ec53fb6528b45811df9db0db22cab96a
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout_not_applicable = "The public JSON object, array, and value types are opaque and used through pointers."
 use_rust = true
 
 [recipe."json.h"]
