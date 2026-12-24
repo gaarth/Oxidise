@@ -28,6 +28,9 @@ struct Inventory {
     #[serde(default)]
     include_dirs: Vec<String>,
     types: Vec<Item>,
+    /// Header records C2Rust did not emit, so no Rust layout exists to compare.
+    #[serde(default)]
+    not_emitted: Vec<oxidise_ir::SourceLocation>,
 }
 
 #[derive(Deserialize)]
@@ -49,10 +52,12 @@ struct Item {
 
 /// An anonymous record nested in `Item`, reached by a C path and a Rust path.
 /// An empty C path is a C11 anonymous member whose fields belong to the parent.
+/// `source` names the IR record the member covers; unions have none.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Member {
-    source: oxidise_ir::SourceLocation,
+    #[serde(default)]
+    source: Option<oxidise_ir::SourceLocation>,
     #[serde(default)]
     c_path: String,
     rust_path: String,
@@ -91,7 +96,8 @@ pub(in crate::project) fn measure(
         .collect::<Result<Vec<_>>>()?;
     let mut uncovered = BTreeSet::new();
     for record in bundle.units.iter().flat_map(|unit| &unit.structs) {
-        let visible = headers.contains(&record_path(project, &record.location.file));
+        let visible = headers.contains(&record_path(project, &record.location.file))
+            && !inventory.not_emitted.contains(&record.location);
         if visible && !inventory.types.iter().any(|item| covers(item, record)) {
             uncovered.insert(format!(
                 "{} at {}:{}",
@@ -217,6 +223,9 @@ pub(in crate::project) fn measure(
     if !uncovered.is_empty() {
         report["uncovered"] = json!(uncovered);
     }
+    if !inventory.not_emitted.is_empty() {
+        report["not_emitted"] = json!(inventory.not_emitted.len());
+    }
     Ok(check(status, &report.to_string()))
 }
 
@@ -334,7 +343,7 @@ fn covers(item: &Item, record: &oxidise_ir::StructItem) -> bool {
         );
     top || item.members.iter().any(|member| {
         record.name.is_empty()
-            && member.source == record.location
+            && member.source.as_ref() == Some(&record.location)
             && named(member.fields.iter().map(String::as_str).collect())
     })
 }

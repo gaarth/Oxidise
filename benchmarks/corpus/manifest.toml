@@ -36,6 +36,7 @@ source = "https://github.com/sheredom/json.h/tree/6eb35a0fe42dbb3cce122d28a2b1a0
 licence = "Unlicense"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]
@@ -126,6 +127,7 @@ source = "https://github.com/rxi/log.c/tree/f9ea34994bd58ed342d2245cd4110bb5c679
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]
@@ -151,6 +153,7 @@ source = "https://github.com/richgel999/miniz/tree/347653fb1b4dec254f71cebe3b6ca
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]
@@ -176,6 +179,7 @@ source = "https://github.com/lz4/lz4/tree/401e54b2d456bb3f65907fec80fc9e7ab5ee5f
 licence = "BSD-2-Clause"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]
@@ -188,6 +192,7 @@ source = "https://github.com/yaml/libyaml/tree/1ebd83d894d4fc476a23977e85a2164c2
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]
@@ -200,6 +205,7 @@ source = "https://github.com/cktan/tomlc99/tree/62ce93ceb713dc49909d0fef1411f9d3
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]
@@ -225,6 +231,7 @@ source = "https://github.com/uriparser/uriparser/tree/f800a8f7ff8703bd9bc311c71b
 licence = "BSD-3-Clause"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]
@@ -263,6 +270,7 @@ source = "https://github.com/tidwall/hashmap.c/tree/ad4dfbc9e13ba3beb8863b9cbd51
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout_not_applicable = "The selected modules declare no records in public headers."
 use_rust = true
 
 [[project]]
@@ -288,6 +296,7 @@ source = "https://github.com/rxi/microui/tree/0850aba860959c3e75fb3e97120ca92957
 licence = "MIT"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]

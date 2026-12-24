@@ -4,6 +4,52 @@
   ],
   "types": [
     {
+      "id": "http_parser",
+      "c_type": "struct http_parser",
+      "rust_type": "rust::src::http_parser::http_parser",
+      "fields": [
+        "nread",
+        "content_length",
+        "http_major",
+        "http_minor",
+        "data"
+      ],
+      "bitfields": [
+        "type",
+        "flags",
+        "state",
+        "header_state",
+        "index",
+        "uses_transfer_encoding",
+        "allow_chunked_length",
+        "lenient_http_headers",
+        "status_code",
+        "method",
+        "http_errno",
+        "upgrade"
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      }
+    },
+    {
+      "id": "http_parser_settings",
+      "c_type": "struct http_parser_settings",
+      "rust_type": "rust::src::http_parser::http_parser_settings",
+      "fields": [
+        "on_message_begin",
+        "on_url",
+        "on_status",
+        "on_header_field",
+        "on_header_value",
+        "on_headers_complete",
+        "on_body",
+        "on_message_complete",
+        "on_chunk_header",
+        "on_chunk_complete"
+      ]
+    },
+    {
       "id": "http_parser_url",
       "c_type": "struct http_parser_url",
       "rust_type": "rust::src::http_parser::http_parser_url",
@@ -11,6 +57,21 @@
         "field_set",
         "port",
         "field_data"
+      ],
+      "members": [
+        {
+          "c_path": "field_data[0]",
+          "rust_path": "field_data[0]",
+          "fields": [
+            "off",
+            "len"
+          ],
+          "source": {
+            "file": "http_parser.h",
+            "line": 374,
+            "column": 3
+          }
+        }
       ]
     }
   ]

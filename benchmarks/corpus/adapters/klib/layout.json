@@ -6,7 +6,7 @@
     {
       "id": "__kstring_t",
       "c_type": "kstring_t",
-      "rust_type": "rust::src::kstring::kstring_t",
+      "rust_type": "rust::src::kstring::__kstring_t",
       "fields": [
         "l",
         "m",
@@ -22,7 +22,12 @@
         "sep",
         "finished",
         "p"
-      ]
+      ],
+      "source": {
+        "file": "kstring.h",
+        "line": 62,
+        "column": 9
+      }
     }
   ]
 }

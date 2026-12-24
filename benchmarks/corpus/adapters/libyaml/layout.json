@@ -1,0 +1,866 @@
+{
+  "headers": [
+    "include/yaml.h"
+  ],
+  "types": [
+    {
+      "id": "yaml_version_directive_s",
+      "c_type": "yaml_version_directive_t",
+      "rust_type": "rust::src::api::yaml_version_directive_s",
+      "fields": [
+        "major",
+        "minor"
+      ]
+    },
+    {
+      "id": "yaml_tag_directive_s",
+      "c_type": "yaml_tag_directive_t",
+      "rust_type": "rust::src::api::yaml_tag_directive_s",
+      "fields": [
+        "handle",
+        "prefix"
+      ]
+    },
+    {
+      "id": "yaml_mark_s",
+      "c_type": "yaml_mark_t",
+      "rust_type": "rust::src::api::yaml_mark_s",
+      "fields": [
+        "index",
+        "line",
+        "column"
+      ]
+    },
+    {
+      "id": "yaml_token_s",
+      "c_type": "yaml_token_t",
+      "rust_type": "rust::src::api::yaml_token_s",
+      "fields": [
+        "type",
+        "data",
+        "start_mark",
+        "end_mark"
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      },
+      "members": [
+        {
+          "c_path": "data",
+          "rust_path": "data",
+          "fields": [
+            "stream_start",
+            "alias",
+            "anchor",
+            "tag",
+            "scalar",
+            "version_directive",
+            "tag_directive"
+          ]
+        },
+        {
+          "c_path": "data.stream_start",
+          "rust_path": "data.stream_start",
+          "fields": [
+            "encoding"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 278,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.alias",
+          "rust_path": "data.alias",
+          "fields": [
+            "value"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 284,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.anchor",
+          "rust_path": "data.anchor",
+          "fields": [
+            "value"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 290,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.tag",
+          "rust_path": "data.tag",
+          "fields": [
+            "handle",
+            "suffix"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 296,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.scalar",
+          "rust_path": "data.scalar",
+          "fields": [
+            "value",
+            "length",
+            "style"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 304,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.version_directive",
+          "rust_path": "data.version_directive",
+          "fields": [
+            "major",
+            "minor"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 314,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.tag_directive",
+          "rust_path": "data.tag_directive",
+          "fields": [
+            "handle",
+            "prefix"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 322,
+            "column": 9
+          }
+        }
+      ]
+    },
+    {
+      "id": "yaml_event_s",
+      "c_type": "yaml_event_t",
+      "rust_type": "rust::src::api::yaml_event_s",
+      "fields": [
+        "type",
+        "data",
+        "start_mark",
+        "end_mark"
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      },
+      "members": [
+        {
+          "c_path": "data",
+          "rust_path": "data",
+          "fields": [
+            "stream_start",
+            "document_start",
+            "document_end",
+            "alias",
+            "scalar",
+            "sequence_start",
+            "mapping_start"
+          ]
+        },
+        {
+          "c_path": "data.stream_start",
+          "rust_path": "data.stream_start",
+          "fields": [
+            "encoding"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 395,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.document_start",
+          "rust_path": "data.document_start",
+          "fields": [
+            "version_directive",
+            "tag_directives",
+            "implicit"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 401,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.document_start.tag_directives",
+          "rust_path": "data.document_start.tag_directives",
+          "fields": [
+            "start",
+            "end"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 406,
+            "column": 13
+          }
+        },
+        {
+          "c_path": "data.document_end",
+          "rust_path": "data.document_end",
+          "fields": [
+            "implicit"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 418,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.alias",
+          "rust_path": "data.alias",
+          "fields": [
+            "anchor"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 424,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.scalar",
+          "rust_path": "data.scalar",
+          "fields": [
+            "anchor",
+            "tag",
+            "value",
+            "length",
+            "plain_implicit",
+            "quoted_implicit",
+            "style"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 430,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.sequence_start",
+          "rust_path": "data.sequence_start",
+          "fields": [
+            "anchor",
+            "tag",
+            "implicit",
+            "style"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 448,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.mapping_start",
+          "rust_path": "data.mapping_start",
+          "fields": [
+            "anchor",
+            "tag",
+            "implicit",
+            "style"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 460,
+            "column": 9
+          }
+        }
+      ]
+    },
+    {
+      "id": "yaml_node_pair_s",
+      "c_type": "yaml_node_pair_t",
+      "rust_type": "rust::src::api::yaml_node_pair_s",
+      "fields": [
+        "key",
+        "value"
+      ]
+    },
+    {
+      "id": "yaml_node_s",
+      "c_type": "struct yaml_node_s",
+      "rust_type": "rust::src::api::yaml_node_s",
+      "fields": [
+        "type",
+        "tag",
+        "data",
+        "start_mark",
+        "end_mark"
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      },
+      "members": [
+        {
+          "c_path": "data",
+          "rust_path": "data",
+          "fields": [
+            "scalar",
+            "sequence",
+            "mapping"
+          ]
+        },
+        {
+          "c_path": "data.scalar",
+          "rust_path": "data.scalar",
+          "fields": [
+            "value",
+            "length",
+            "style"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 731,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.sequence",
+          "rust_path": "data.sequence",
+          "fields": [
+            "items",
+            "style"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 741,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.sequence.items",
+          "rust_path": "data.sequence.items",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 743,
+            "column": 13
+          }
+        },
+        {
+          "c_path": "data.mapping",
+          "rust_path": "data.mapping",
+          "fields": [
+            "pairs",
+            "style"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 756,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "data.mapping.pairs",
+          "rust_path": "data.mapping.pairs",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 758,
+            "column": 13
+          }
+        }
+      ]
+    },
+    {
+      "id": "yaml_document_s",
+      "c_type": "yaml_document_t",
+      "rust_type": "rust::src::api::yaml_document_s",
+      "fields": [
+        "nodes",
+        "version_directive",
+        "tag_directives",
+        "start_implicit",
+        "end_implicit",
+        "start_mark",
+        "end_mark"
+      ],
+      "members": [
+        {
+          "c_path": "nodes",
+          "rust_path": "nodes",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 783,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "tag_directives",
+          "rust_path": "tag_directives",
+          "fields": [
+            "start",
+            "end"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 796,
+            "column": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "yaml_simple_key_s",
+      "c_type": "yaml_simple_key_t",
+      "rust_type": "rust::src::api::yaml_simple_key_s",
+      "fields": [
+        "possible",
+        "required",
+        "token_number",
+        "mark"
+      ]
+    },
+    {
+      "id": "yaml_alias_data_s",
+      "c_type": "yaml_alias_data_t",
+      "rust_type": "rust::src::api::yaml_alias_data_s",
+      "fields": [
+        "anchor",
+        "index",
+        "mark"
+      ]
+    },
+    {
+      "id": "yaml_parser_s",
+      "c_type": "yaml_parser_t",
+      "rust_type": "rust::src::api::yaml_parser_s",
+      "fields": [
+        "error",
+        "problem",
+        "problem_offset",
+        "problem_value",
+        "problem_mark",
+        "context",
+        "context_mark",
+        "read_handler",
+        "read_handler_data",
+        "input",
+        "eof",
+        "buffer",
+        "unread",
+        "raw_buffer",
+        "encoding",
+        "offset",
+        "mark",
+        "stream_start_produced",
+        "stream_end_produced",
+        "flow_level",
+        "tokens",
+        "tokens_parsed",
+        "token_available",
+        "indents",
+        "indent",
+        "simple_key_allowed",
+        "simple_keys",
+        "states",
+        "state",
+        "marks",
+        "tag_directives",
+        "aliases",
+        "document"
+      ],
+      "members": [
+        {
+          "c_path": "input",
+          "rust_path": "input",
+          "fields": [
+            "string",
+            "file"
+          ]
+        },
+        {
+          "c_path": "input.string",
+          "rust_path": "input.string",
+          "fields": [
+            "start",
+            "end",
+            "current"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1127,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "buffer",
+          "rust_path": "buffer",
+          "fields": [
+            "start",
+            "end",
+            "pointer",
+            "last"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1144,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "raw_buffer",
+          "rust_path": "raw_buffer",
+          "fields": [
+            "start",
+            "end",
+            "pointer",
+            "last"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1159,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "tokens",
+          "rust_path": "tokens",
+          "fields": [
+            "start",
+            "end",
+            "head",
+            "tail"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1198,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "indents",
+          "rust_path": "indents",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1216,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "simple_keys",
+          "rust_path": "simple_keys",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1232,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "states",
+          "rust_path": "states",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1251,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "marks",
+          "rust_path": "marks",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1264,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "tag_directives",
+          "rust_path": "tag_directives",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1274,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "aliases",
+          "rust_path": "aliases",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1293,
+            "column": 5
+          }
+        }
+      ]
+    },
+    {
+      "id": "yaml_anchors_s",
+      "c_type": "yaml_anchors_t",
+      "rust_type": "rust::src::api::yaml_anchors_s",
+      "fields": [
+        "references",
+        "anchor",
+        "serialized"
+      ]
+    },
+    {
+      "id": "yaml_emitter_s",
+      "c_type": "yaml_emitter_t",
+      "rust_type": "rust::src::api::yaml_emitter_s",
+      "fields": [
+        "error",
+        "problem",
+        "write_handler",
+        "write_handler_data",
+        "output",
+        "buffer",
+        "raw_buffer",
+        "encoding",
+        "canonical",
+        "best_indent",
+        "best_width",
+        "unicode",
+        "line_break",
+        "states",
+        "state",
+        "events",
+        "indents",
+        "tag_directives",
+        "indent",
+        "flow_level",
+        "root_context",
+        "sequence_context",
+        "mapping_context",
+        "simple_key_context",
+        "line",
+        "column",
+        "whitespace",
+        "indention",
+        "open_ended",
+        "anchor_data",
+        "tag_data",
+        "scalar_data",
+        "opened",
+        "closed",
+        "anchors",
+        "last_anchor_id",
+        "document"
+      ],
+      "members": [
+        {
+          "c_path": "output",
+          "rust_path": "output",
+          "fields": [
+            "string",
+            "file"
+          ]
+        },
+        {
+          "c_path": "output.string",
+          "rust_path": "output.string",
+          "fields": [
+            "buffer",
+            "size",
+            "size_written"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1610,
+            "column": 9
+          }
+        },
+        {
+          "c_path": "buffer",
+          "rust_path": "buffer",
+          "fields": [
+            "start",
+            "end",
+            "pointer",
+            "last"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1624,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "raw_buffer",
+          "rust_path": "raw_buffer",
+          "fields": [
+            "start",
+            "end",
+            "pointer",
+            "last"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1636,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "states",
+          "rust_path": "states",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1671,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "events",
+          "rust_path": "events",
+          "fields": [
+            "start",
+            "end",
+            "head",
+            "tail"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1684,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "indents",
+          "rust_path": "indents",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1696,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "tag_directives",
+          "rust_path": "tag_directives",
+          "fields": [
+            "start",
+            "end",
+            "top"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1706,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "anchor_data",
+          "rust_path": "anchor_data",
+          "fields": [
+            "anchor",
+            "anchor_length",
+            "alias"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1742,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "tag_data",
+          "rust_path": "tag_data",
+          "fields": [
+            "handle",
+            "handle_length",
+            "suffix",
+            "suffix_length"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1752,
+            "column": 5
+          }
+        },
+        {
+          "c_path": "scalar_data",
+          "rust_path": "scalar_data",
+          "fields": [
+            "value",
+            "length",
+            "multiline",
+            "flow_plain_allowed",
+            "block_plain_allowed",
+            "single_quoted_allowed",
+            "block_allowed",
+            "style"
+          ],
+          "source": {
+            "file": "include/yaml.h",
+            "line": 1764,
+            "column": 5
+          }
+        }
+      ]
+    }
+  ]
+}

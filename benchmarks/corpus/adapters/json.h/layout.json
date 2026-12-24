@@ -1,0 +1,144 @@
+{
+  "headers": [
+    "json.h"
+  ],
+  "types": [
+    {
+      "id": "json_string_s",
+      "c_type": "json_string_t",
+      "rust_type": "rust::src::adapter::json_string_s",
+      "fields": [
+        "string",
+        "string_size"
+      ]
+    },
+    {
+      "id": "json_string_ex_s",
+      "c_type": "json_string_ex_t",
+      "rust_type": "rust::src::adapter::json_string_ex_s",
+      "fields": [
+        "string",
+        "offset",
+        "line_no",
+        "row_no"
+      ]
+    },
+    {
+      "id": "json_number_s",
+      "c_type": "json_number_t",
+      "rust_type": "rust::src::adapter::json_number_s",
+      "fields": [
+        "number",
+        "number_size"
+      ]
+    },
+    {
+      "id": "json_object_element_s",
+      "c_type": "json_object_element_t",
+      "rust_type": "rust::src::adapter::json_object_element_s",
+      "fields": [
+        "name",
+        "value",
+        "next"
+      ]
+    },
+    {
+      "id": "json_object_s",
+      "c_type": "json_object_t",
+      "rust_type": "rust::src::adapter::json_object_s",
+      "fields": [
+        "start",
+        "length"
+      ]
+    },
+    {
+      "id": "json_array_element_s",
+      "c_type": "json_array_element_t",
+      "rust_type": "rust::src::adapter::json_array_element_s",
+      "fields": [
+        "value",
+        "next"
+      ]
+    },
+    {
+      "id": "json_array_s",
+      "c_type": "json_array_t",
+      "rust_type": "rust::src::adapter::json_array_s",
+      "fields": [
+        "start",
+        "length"
+      ]
+    },
+    {
+      "id": "json_value_s",
+      "c_type": "json_value_t",
+      "rust_type": "rust::src::adapter::json_value_s",
+      "fields": [
+        "payload",
+        "type"
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      }
+    },
+    {
+      "id": "json_value_ex_s",
+      "c_type": "json_value_ex_t",
+      "rust_type": "rust::src::adapter::json_value_ex_s",
+      "fields": [
+        "value",
+        "offset",
+        "line_no",
+        "row_no"
+      ]
+    },
+    {
+      "id": "json_parse_result_s",
+      "c_type": "json_parse_result_t",
+      "rust_type": "rust::src::adapter::json_parse_result_s",
+      "fields": [
+        "error",
+        "error_offset",
+        "error_line_no",
+        "error_row_no"
+      ]
+    },
+    {
+      "id": "json_parse_state_s",
+      "c_type": "struct json_parse_state_s",
+      "rust_type": "rust::src::adapter::json_parse_state_s",
+      "fields": [
+        "src",
+        "size",
+        "offset",
+        "flags_bitset",
+        "data",
+        "dom",
+        "dom_size",
+        "data_size",
+        "line_no",
+        "line_offset",
+        "error",
+        "recursion"
+      ]
+    },
+    {
+      "id": "json_extract_result_s",
+      "c_type": "struct json_extract_result_s",
+      "rust_type": "rust::src::adapter::json_extract_result_s",
+      "fields": [
+        "dom_size",
+        "data_size"
+      ]
+    },
+    {
+      "id": "json_extract_state_s",
+      "c_type": "struct json_extract_state_s",
+      "rust_type": "rust::src::adapter::json_extract_state_s",
+      "fields": [
+        "dom",
+        "data"
+      ]
+    }
+  ]
+}

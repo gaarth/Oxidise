@@ -4,13 +4,23 @@
   ],
   "types": [
     {
+      "id": "sdshdr5",
+      "c_type": "struct sdshdr5",
+      "rust_type": "rust::src::sds::sdshdr5",
+      "fields": [
+        "flags",
+        "buf"
+      ]
+    },
+    {
       "id": "sdshdr8",
       "c_type": "struct sdshdr8",
       "rust_type": "rust::src::sds::sdshdr8",
       "fields": [
         "len",
         "alloc",
-        "flags"
+        "flags",
+        "buf"
       ]
     },
     {
@@ -20,7 +30,8 @@
       "fields": [
         "len",
         "alloc",
-        "flags"
+        "flags",
+        "buf"
       ]
     },
     {
@@ -30,7 +41,8 @@
       "fields": [
         "len",
         "alloc",
-        "flags"
+        "flags",
+        "buf"
       ]
     },
     {
@@ -40,7 +52,8 @@
       "fields": [
         "len",
         "alloc",
-        "flags"
+        "flags",
+        "buf"
       ]
     }
   ]

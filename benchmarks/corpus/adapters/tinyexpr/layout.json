@@ -1,12 +1,43 @@
 {
-  "headers": ["tinyexpr.h"],
+  "headers": [
+    "tinyexpr.h"
+  ],
   "types": [
+    {
+      "id": "te_expr",
+      "c_type": "te_expr",
+      "rust_type": "rust::src::tinyexpr::te_expr",
+      "fields": [
+        "type",
+        "parameters"
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      },
+      "members": [
+        {
+          "rust_path": "c2rust_unnamed",
+          "fields": [
+            "value",
+            "bound",
+            "function"
+          ]
+        }
+      ]
+    },
     {
       "id": "te_variable",
       "c_type": "te_variable",
       "rust_type": "rust::src::tinyexpr::te_variable",
-      "fields": ["name", "address", "type", "context"],
-      "rust_fields": {"type": "type_0"}
+      "fields": [
+        "name",
+        "address",
+        "type",
+        "context"
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      }
     }
   ]
 }

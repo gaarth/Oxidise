@@ -1,0 +1,26 @@
+{
+  "headers": [
+    "src/log.h"
+  ],
+  "types": [
+    {
+      "id": "log_Event",
+      "c_type": "log_Event",
+      "rust_type": "rust::src::log::log_Event<'static>",
+      "fields": [
+        "ap",
+        "fmt",
+        "file",
+        "time",
+        "udata",
+        "line",
+        "level"
+      ],
+      "source": {
+        "file": "src/log.h",
+        "line": 18,
+        "column": 9
+      }
+    }
+  ]
+}

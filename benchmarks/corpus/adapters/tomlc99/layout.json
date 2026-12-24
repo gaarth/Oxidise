@@ -1,0 +1,66 @@
+{
+  "headers": [
+    "toml.h"
+  ],
+  "types": [
+    {
+      "id": "toml_timestamp_t",
+      "c_type": "struct toml_timestamp_t",
+      "rust_type": "rust::src::toml::toml_timestamp_t",
+      "fields": [
+        "__buffer",
+        "year",
+        "month",
+        "day",
+        "hour",
+        "minute",
+        "second",
+        "millisec",
+        "z"
+      ],
+      "members": [
+        {
+          "c_path": "__buffer",
+          "rust_path": "__buffer",
+          "fields": [
+            "year",
+            "month",
+            "day",
+            "hour",
+            "minute",
+            "second",
+            "millisec",
+            "z"
+          ],
+          "source": {
+            "file": "toml.h",
+            "line": 69,
+            "column": 3
+          }
+        }
+      ]
+    },
+    {
+      "id": "toml_datum_t",
+      "c_type": "struct toml_datum_t",
+      "rust_type": "rust::src::toml::toml_datum_t",
+      "fields": [
+        "ok",
+        "u"
+      ],
+      "members": [
+        {
+          "c_path": "u",
+          "rust_path": "u",
+          "fields": [
+            "ts",
+            "s",
+            "b",
+            "i",
+            "d"
+          ]
+        }
+      ]
+    }
+  ]
+}

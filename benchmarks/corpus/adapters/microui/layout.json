@@ -1,0 +1,363 @@
+{
+  "headers": [
+    "src/microui.h"
+  ],
+  "types": [
+    {
+      "id": "mu_Vec2",
+      "c_type": "mu_Vec2",
+      "rust_type": "rust::src::microui::mu_Vec2",
+      "fields": [
+        "x",
+        "y"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 114,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_Rect",
+      "c_type": "mu_Rect",
+      "rust_type": "rust::src::microui::mu_Rect",
+      "fields": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 115,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_Color",
+      "c_type": "mu_Color",
+      "rust_type": "rust::src::microui::mu_Color",
+      "fields": [
+        "r",
+        "g",
+        "b",
+        "a"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 116,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_PoolItem",
+      "c_type": "mu_PoolItem",
+      "rust_type": "rust::src::microui::mu_PoolItem",
+      "fields": [
+        "id",
+        "last_update"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 117,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_BaseCommand",
+      "c_type": "mu_BaseCommand",
+      "rust_type": "rust::src::microui::mu_BaseCommand",
+      "fields": [
+        "type",
+        "size"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 119,
+        "column": 9
+      },
+      "rust_fields": {
+        "type": "type_0"
+      }
+    },
+    {
+      "id": "mu_JumpCommand",
+      "c_type": "mu_JumpCommand",
+      "rust_type": "rust::src::microui::mu_JumpCommand",
+      "fields": [
+        "base",
+        "dst"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 120,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_ClipCommand",
+      "c_type": "mu_ClipCommand",
+      "rust_type": "rust::src::microui::mu_ClipCommand",
+      "fields": [
+        "base",
+        "rect"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 121,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_RectCommand",
+      "c_type": "mu_RectCommand",
+      "rust_type": "rust::src::microui::mu_RectCommand",
+      "fields": [
+        "base",
+        "rect",
+        "color"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 122,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_TextCommand",
+      "c_type": "mu_TextCommand",
+      "rust_type": "rust::src::microui::mu_TextCommand",
+      "fields": [
+        "base",
+        "font",
+        "pos",
+        "color",
+        "str"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 123,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_IconCommand",
+      "c_type": "mu_IconCommand",
+      "rust_type": "rust::src::microui::mu_IconCommand",
+      "fields": [
+        "base",
+        "rect",
+        "id",
+        "color"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 124,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_Command",
+      "c_type": "mu_Command",
+      "rust_type": "rust::src::microui::mu_Command",
+      "fields": [
+        "type",
+        "base",
+        "jump",
+        "clip",
+        "rect",
+        "text",
+        "icon"
+      ],
+      "rust_fields": {
+        "type": "type_0"
+      }
+    },
+    {
+      "id": "mu_Layout",
+      "c_type": "mu_Layout",
+      "rust_type": "rust::src::microui::mu_Layout",
+      "fields": [
+        "body",
+        "next",
+        "position",
+        "size",
+        "max",
+        "widths",
+        "items",
+        "item_index",
+        "next_row",
+        "next_type",
+        "indent"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 136,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_Container",
+      "c_type": "mu_Container",
+      "rust_type": "rust::src::microui::mu_Container",
+      "fields": [
+        "head",
+        "tail",
+        "rect",
+        "body",
+        "content_size",
+        "scroll",
+        "zindex",
+        "open"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 150,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_Style",
+      "c_type": "mu_Style",
+      "rust_type": "rust::src::microui::mu_Style",
+      "fields": [
+        "font",
+        "size",
+        "padding",
+        "spacing",
+        "indent",
+        "title_height",
+        "scrollbar_size",
+        "thumb_size",
+        "colors"
+      ],
+      "source": {
+        "file": "src/microui.h",
+        "line": 160,
+        "column": 9
+      }
+    },
+    {
+      "id": "mu_Context",
+      "c_type": "struct mu_Context",
+      "rust_type": "rust::src::microui::mu_Context",
+      "fields": [
+        "text_width",
+        "text_height",
+        "draw_frame",
+        "_style",
+        "style",
+        "hover",
+        "focus",
+        "last_id",
+        "last_rect",
+        "last_zindex",
+        "updated_focus",
+        "frame",
+        "hover_root",
+        "next_hover_root",
+        "scroll_target",
+        "number_edit_buf",
+        "number_edit",
+        "command_list",
+        "root_list",
+        "container_stack",
+        "clip_stack",
+        "id_stack",
+        "layout_stack",
+        "container_pool",
+        "containers",
+        "treenode_pool",
+        "mouse_pos",
+        "last_mouse_pos",
+        "mouse_delta",
+        "scroll_delta",
+        "mouse_down",
+        "mouse_pressed",
+        "key_down",
+        "key_pressed",
+        "input_text"
+      ],
+      "members": [
+        {
+          "c_path": "command_list",
+          "rust_path": "command_list",
+          "fields": [
+            "idx",
+            "items"
+          ],
+          "source": {
+            "file": "src/microui.h",
+            "line": 193,
+            "column": 3
+          }
+        },
+        {
+          "c_path": "root_list",
+          "rust_path": "root_list",
+          "fields": [
+            "idx",
+            "items"
+          ],
+          "source": {
+            "file": "src/microui.h",
+            "line": 194,
+            "column": 3
+          }
+        },
+        {
+          "c_path": "container_stack",
+          "rust_path": "container_stack",
+          "fields": [
+            "idx",
+            "items"
+          ],
+          "source": {
+            "file": "src/microui.h",
+            "line": 195,
+            "column": 3
+          }
+        },
+        {
+          "c_path": "clip_stack",
+          "rust_path": "clip_stack",
+          "fields": [
+            "idx",
+            "items"
+          ],
+          "source": {
+            "file": "src/microui.h",
+            "line": 196,
+            "column": 3
+          }
+        },
+        {
+          "c_path": "id_stack",
+          "rust_path": "id_stack",
+          "fields": [
+            "idx",
+            "items"
+          ],
+          "source": {
+            "file": "src/microui.h",
+            "line": 197,
+            "column": 3
+          }
+        },
+        {
+          "c_path": "layout_stack",
+          "rust_path": "layout_stack",
+          "fields": [
+            "idx",
+            "items"
+          ],
+          "source": {
+            "file": "src/microui.h",
+            "line": 198,
+            "column": 3
+          }
+        }
+      ]
+    }
+  ]
+}

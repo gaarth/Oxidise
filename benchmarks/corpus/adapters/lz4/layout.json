@@ -1,0 +1,54 @@
+{
+  "headers": [
+    "lib/lz4.h"
+  ],
+  "types": [
+    {
+      "id": "LZ4_stream_t_internal",
+      "c_type": "struct LZ4_stream_t_internal",
+      "rust_type": "rust::src::lz4::LZ4_stream_t_internal",
+      "fields": [
+        "hashTable",
+        "dictionary",
+        "dictCtx",
+        "currentOffset",
+        "tableType",
+        "dictSize"
+      ]
+    },
+    {
+      "id": "LZ4_stream_u",
+      "c_type": "union LZ4_stream_u",
+      "rust_type": "rust::src::lz4::LZ4_stream_u",
+      "fields": [
+        "minStateSize",
+        "internal_donotuse"
+      ]
+    },
+    {
+      "id": "LZ4_streamDecode_t_internal",
+      "c_type": "LZ4_streamDecode_t_internal",
+      "rust_type": "rust::src::lz4::LZ4_streamDecode_t_internal",
+      "fields": [
+        "externalDict",
+        "prefixEnd",
+        "extDictSize",
+        "prefixSize"
+      ],
+      "source": {
+        "file": "lib/lz4.h",
+        "line": 834,
+        "column": 9
+      }
+    },
+    {
+      "id": "LZ4_streamDecode_u",
+      "c_type": "union LZ4_streamDecode_u",
+      "rust_type": "rust::src::lz4::LZ4_streamDecode_u",
+      "fields": [
+        "minStateSize",
+        "internal_donotuse"
+      ]
+    }
+  ]
+}

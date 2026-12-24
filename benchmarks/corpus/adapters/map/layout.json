@@ -11,7 +11,12 @@
         "buckets",
         "nbuckets",
         "nnodes"
-      ]
+      ],
+      "source": {
+        "file": "src/map.h",
+        "line": 18,
+        "column": 9
+      }
     },
     {
       "id": "map_iter_t",
@@ -20,7 +25,44 @@
       "fields": [
         "bucketidx",
         "node"
-      ]
+      ],
+      "source": {
+        "file": "src/map.h",
+        "line": 23,
+        "column": 9
+      }
+    }
+  ],
+  "not_emitted": [
+    {
+      "file": "src/map.h",
+      "line": 70,
+      "column": 9
+    },
+    {
+      "file": "src/map.h",
+      "line": 71,
+      "column": 9
+    },
+    {
+      "file": "src/map.h",
+      "line": 72,
+      "column": 9
+    },
+    {
+      "file": "src/map.h",
+      "line": 73,
+      "column": 9
+    },
+    {
+      "file": "src/map.h",
+      "line": 74,
+      "column": 9
+    },
+    {
+      "file": "src/map.h",
+      "line": 75,
+      "column": 9
     }
   ]
 }

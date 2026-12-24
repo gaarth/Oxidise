@@ -1,0 +1,97 @@
+{
+  "headers": [
+    "include/uriparser/Uri.h",
+    "include/uriparser/UriBase.h"
+  ],
+  "types": [
+    {
+      "id": "UriTextRangeStructA",
+      "c_type": "UriTextRangeA",
+      "rust_type": "rust::src::UriCommon::UriTextRangeStructA",
+      "fields": [
+        "first",
+        "afterLast"
+      ]
+    },
+    {
+      "id": "UriPathSegmentStructA",
+      "c_type": "UriPathSegmentA",
+      "rust_type": "rust::src::UriCommon::UriPathSegmentStructA",
+      "fields": [
+        "text",
+        "next",
+        "reserved"
+      ]
+    },
+    {
+      "id": "UriHostDataStructA",
+      "c_type": "UriHostDataA",
+      "rust_type": "rust::src::UriCommon::UriHostDataStructA",
+      "fields": [
+        "ip4",
+        "ip6",
+        "ipFuture"
+      ]
+    },
+    {
+      "id": "UriUriStructA",
+      "c_type": "UriUriA",
+      "rust_type": "rust::src::UriCommon::UriUriStructA",
+      "fields": [
+        "scheme",
+        "userInfo",
+        "hostText",
+        "hostData",
+        "portText",
+        "pathHead",
+        "pathTail",
+        "query",
+        "fragment",
+        "absolutePath",
+        "owner",
+        "reserved"
+      ]
+    },
+    {
+      "id": "UriIp4Struct",
+      "c_type": "UriIp4",
+      "rust_type": "rust::src::UriCommon::UriIp4Struct",
+      "fields": [
+        "data"
+      ]
+    },
+    {
+      "id": "UriIp6Struct",
+      "c_type": "UriIp6",
+      "rust_type": "rust::src::UriCommon::UriIp6Struct",
+      "fields": [
+        "data"
+      ]
+    },
+    {
+      "id": "UriMemoryManagerStruct",
+      "c_type": "UriMemoryManager",
+      "rust_type": "rust::src::UriCommon::UriMemoryManagerStruct",
+      "fields": [
+        "malloc",
+        "calloc",
+        "realloc",
+        "reallocarray",
+        "free",
+        "userData"
+      ]
+    }
+  ],
+  "not_emitted": [
+    {
+      "file": "include/uriparser/Uri.h",
+      "line": 172,
+      "column": 16
+    },
+    {
+      "file": "include/uriparser/Uri.h",
+      "line": 188,
+      "column": 16
+    }
+  ]
+}
