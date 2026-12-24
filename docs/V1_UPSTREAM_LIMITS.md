@@ -9,10 +9,10 @@ the mapping, or the L1 lifts.
 
 | Project | Status | Failure in C2Rust output |
 |---|---|---|
-| libdeflate | UPSTREAM | x86 intrinsic vector types in the CRC and Adler kernels do not translate to types the emitted crate can name. |
-| zlib | UPSTREAM | The same x86 intrinsic types appear in the vectorised checksum path. |
-| sds | UPSTREAM | The packed `sdshdr` headers produce references to unaligned packed fields, which Rust rejects. |
-| hashmap.c | UPSTREAM | Callback parameters are emitted with function pointer types that do not unify with the callers' types. |
+| libdeflate | UPSTREAM | x86 intrinsic types in the emitted Rust do not build. |
+| zlib | UPSTREAM | x86 intrinsic types in the emitted Rust do not build. |
+| sds | UPSTREAM | The emitted Rust takes references to unaligned packed fields, which Rust rejects. |
+| hashmap.c | UPSTREAM | The emitted Rust passes callbacks with incompatible function pointer types. |
 
 The hard rules keep C2Rust pinned and invoked only as a subprocess, so
 v1 does not fork, patch, or post-edit its output to close these. The
