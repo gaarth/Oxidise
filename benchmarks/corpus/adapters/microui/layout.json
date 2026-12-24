@@ -138,6 +138,9 @@
         "file": "src/microui.h",
         "line": 123,
         "column": 9
+      },
+      "rust_fields": {
+        "str": "str_0"
       }
     },
     {

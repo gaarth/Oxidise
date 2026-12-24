@@ -19,7 +19,7 @@ CORPUS = pathlib.Path(__file__).resolve().parent
 KEYWORDS = set(
     "as async await break const continue crate dyn else enum extern false fn for if impl in let "
     "loop match mod move mut pub ref return self static struct super trait true type unsafe use "
-    "where while abstract become box do final gen macro override priv try typeof unsized virtual yield".split()
+    "where while abstract become box do final gen macro override priv try typeof unsized virtual yield str".split()
 )
 IDENT = r"[A-Za-z_]\w*"
 
