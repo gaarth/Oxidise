@@ -663,6 +663,25 @@ fn apply_lifts(
             }
         }
     }
+    let mut modules: Vec<_> = fs::read_dir(rust.join("src"))?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
+        .collect();
+    modules.sort();
+    for path in modules {
+        let original = fs::read_to_string(&path)?;
+        if let Some(rewritten) = oxidise_ladder::source::justify_entry_point(&original)? {
+            outcomes.push(LiftOutcome {
+                rule: "FR-L1-103 entry point justification",
+                function: path
+                    .strip_prefix(rust)
+                    .unwrap_or(&path)
+                    .display()
+                    .to_string(),
+                rollback: verify_edit(&path, &original, &rewritten, &gate)?,
+            });
+        }
+    }
     Ok(outcomes)
 }
 

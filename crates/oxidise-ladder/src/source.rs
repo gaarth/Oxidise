@@ -480,6 +480,84 @@ fn nullable_read(function: &ItemFn, source: &str) -> Option<(usize, usize, Strin
     Some((start, end, body))
 }
 
+/// Justifies the unsafe block in C2Rust's safe `main` wrapper around the translated `main_0`.
+///
+/// Only a block whose expression is `::std::process::exit(main_0(...) ...)` qualifies.
+pub fn justify_entry_point(source: &str) -> Result<Option<String>, syn::Error> {
+    use syn::visit::Visit;
+
+    struct Entry(Vec<LineColumn>);
+    impl<'ast> Visit<'ast> for Entry {
+        fn visit_expr_unsafe(&mut self, block: &'ast syn::ExprUnsafe) {
+            let calls_entry = |expr: &Expr| {
+                let Expr::Call(exit) = expr else { return false };
+                let Expr::Path(path) = exit.func.as_ref() else {
+                    return false;
+                };
+                path.path
+                    .segments
+                    .last()
+                    .is_some_and(|segment| segment.ident == "exit")
+                    && exit.args.first().is_some_and(|arg| {
+                        let mut arg = arg;
+                        while let Expr::Cast(cast) = arg {
+                            arg = &cast.expr;
+                        }
+                        matches!(arg, Expr::Call(call) if matches!(call.func.as_ref(),
+                            Expr::Path(path) if path.path.is_ident("main_0")))
+                    })
+            };
+            if let [Stmt::Expr(expr, _)] = block.block.stmts.as_slice()
+                && calls_entry(expr)
+            {
+                self.0.push(block.span().start());
+            }
+        }
+    }
+    let file = syn::parse_file(source)?;
+    let mut entry = Entry(Vec::new());
+    for item in &file.items {
+        if let Item::Fn(function) = item
+            && function.sig.ident == "main"
+            && !matches!(function.sig.safety, Safety::Unsafe(_))
+        {
+            entry.visit_block(&function.block);
+        }
+    }
+    let lines: Vec<&str> = source.lines().collect();
+    let mut edits = Vec::new();
+    for start in entry.0 {
+        let justified = start
+            .line
+            .checked_sub(2)
+            .and_then(|line| lines.get(line))
+            .is_some_and(|line| line.trim().starts_with("// SAFETY: "));
+        let Some(offset) = position(
+            source,
+            LineColumn {
+                line: start.line,
+                column: 0,
+            },
+        ) else {
+            continue;
+        };
+        if !justified {
+            let line = lines.get(start.line - 1).copied().unwrap_or_default();
+            let indent = &line[..line.len() - line.trim_start().len()];
+            edits.push((offset, format!("{indent}// SAFETY: FFI_BOUNDARY: main_0 is the translated C entry point; it runs once with the argument vector built from the process arguments.\n")));
+        }
+    }
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    edits.sort_unstable_by_key(|(offset, _)| std::cmp::Reverse(*offset));
+    let mut rewritten = source.to_owned();
+    for (offset, text) in edits {
+        rewritten.insert_str(offset, &text);
+    }
+    Ok(Some(rewritten))
+}
+
 /// Gives implicit unsafe function bodies an explicit unsafe block.
 ///
 /// Signatures, statements, and caller obligations remain intact. A caller should verify and
@@ -770,6 +848,18 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn justifies_only_the_c2rust_entry_wrapper() {
+        let source = "pub fn main() {\n    let mut args = Vec::new();\n    unsafe {\n        ::std::process::exit(main_0((args.len() - 1) as ::core::ffi::c_int, args.as_mut_ptr()) as i32)\n    }\n}\nfn other() {\n    unsafe {\n        ::std::process::exit(run() as i32)\n    }\n}\n";
+        let rewritten = justify_entry_point(source).unwrap().unwrap();
+        assert_eq!(
+            rewritten.matches("// SAFETY: FFI_BOUNDARY: main_0").count(),
+            1
+        );
+        assert!(rewritten.contains("    // SAFETY: FFI_BOUNDARY: main_0 is the translated C entry point; it runs once with the argument vector built from the process arguments.\n    unsafe {"));
+        assert!(justify_entry_point(&rewritten).unwrap().is_none());
     }
 
     #[test]

@@ -461,6 +461,7 @@ fn mapping_evidence(project: &Project, output: &Path) -> Vec<Value> {
                 "rust": record.location.rust,
                 "c_declaration": declaration_line(&project.root, &record.location.c),
                 "rust_declaration": declaration_line(output, &record.location.rust),
+                "emitted": oxidise_l0::mapping::emitted(&output.join("rust"), &record.module),
             })
         })
         .collect()

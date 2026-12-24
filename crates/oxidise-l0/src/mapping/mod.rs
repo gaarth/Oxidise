@@ -109,7 +109,7 @@ fn module_match(module: &Path, c_name: &str, c_line: &str) -> Option<usize> {
 
 /// Finds an emitted function for a captured C declaration line.
 ///
-/// The C line must be unique in its source file. A sidecar snippet match is
+/// The emitted symbol must carry the C name. A sidecar snippet match is
 /// preferred. C2Rust omits header-defined functions from the sidecar, so those
 /// match when the C line names the function and a module declares it. A static
 /// header function is emitted into every including module; the module named
@@ -125,13 +125,7 @@ pub fn declaration(
     let original = fs::read_to_string(source).ok()?;
     let line = usize::try_from(line).ok()?.checked_sub(1)?;
     let c_line = original.lines().nth(line)?.trim();
-    if c_line.is_empty()
-        || original
-            .lines()
-            .filter(|line| line.trim() == c_line)
-            .count()
-            != 1
-    {
+    if c_line.is_empty() {
         return None;
     }
     let first = |modules: &[&Path]| {
@@ -148,6 +142,22 @@ pub fn declaration(
     }
     let modules: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
     first(&modules)
+}
+
+/// True when any emitted module declares the C function, possibly with a numeric suffix.
+/// C2Rust drops unused static functions, which then have nothing to map to.
+pub fn emitted(root: &Path, c_name: &str) -> bool {
+    rust_files(&root.join("src")).iter().any(|module| {
+        fs::read_to_string(module).is_ok_and(|rust| {
+            rust.lines().any(|line| {
+                line.split_once("fn ").is_some_and(|(_, signature)| {
+                    signature
+                        .split_once('(')
+                        .is_some_and(|(symbol, _)| matches_symbol(symbol, c_name))
+                })
+            })
+        })
+    })
 }
 
 pub(crate) fn mapped_items(root: &Path, sources: &[PathBuf]) -> Vec<MappedItem> {
@@ -283,6 +293,28 @@ mod tests {
         let mapped = declaration(&root, &header, "json_parse_ex", 1).unwrap();
         assert_eq!(mapped.0, PathBuf::from("src").join("adapter.rs"));
         assert_eq!(mapped.1, 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn maps_a_definition_whose_line_repeats_a_prototype() {
+        let root = scratch("prototype");
+        let header = root.join("json.h");
+        fs::write(
+            &header,
+            "json_parse_ex(const void *src);\njson_parse_ex(const void *src) {\n    return 0;\n}\n",
+        )
+        .unwrap();
+        write_module(
+            &root,
+            "adapter",
+            "pub unsafe extern \"C\" fn json_parse_ex(src: *const u8) -> i32 {\n    0\n}\n",
+            "{}",
+        );
+        let mapped = declaration(&root, &header, "json_parse_ex", 2).unwrap();
+        assert_eq!(mapped.1, 1);
+        assert!(emitted(&root, "json_parse_ex"));
+        assert!(!emitted(&root, "ks_len"));
         fs::remove_dir_all(root).unwrap();
     }
 
