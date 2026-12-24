@@ -83,7 +83,15 @@ fn names_function(line: &str, name: &str) -> bool {
 
 fn module_match(module: &Path, c_name: &str, c_line: &str) -> Option<usize> {
     let rust = fs::read_to_string(module).ok()?;
-    let declarations = read_sidecar(module)?;
+    let declarations = read_sidecar(module).unwrap_or_default();
+    if !declarations
+        .keys()
+        .any(|symbol| matches_symbol(symbol, c_name))
+    {
+        return names_function(c_line, c_name)
+            .then(|| function_line(&rust, c_name))
+            .flatten();
+    }
     let mut found = declarations.iter().filter_map(|(symbol, snippet)| {
         if !matches_symbol(symbol, c_name) {
             return None;
@@ -102,9 +110,10 @@ fn module_match(module: &Path, c_name: &str, c_line: &str) -> Option<usize> {
 /// Finds an emitted function for a captured C declaration line.
 ///
 /// The C line must be unique in its source file. A sidecar snippet match is
-/// preferred. Header functions also match when the C line names the function
-/// and exactly one emitted Rust declaration carries that name, because C2Rust
-/// slices sidecar text from the translation unit rather than the header.
+/// preferred. C2Rust omits header-defined functions from the sidecar, so those
+/// match when the C line names the function and a module declares it. A static
+/// header function is emitted into every including module; the module named
+/// after the source wins, then the first in path order.
 /// Returned paths are relative to the output.
 pub fn declaration(
     root: &Path,
@@ -125,22 +134,20 @@ pub fn declaration(
     {
         return None;
     }
-    let unique = |modules: &[&Path]| {
-        let mut found = modules.iter().filter_map(|module| {
+    let first = |modules: &[&Path]| {
+        modules.iter().find_map(|module| {
             let rust_line = module_match(module, c_name, c_line)?;
             let relative = module.strip_prefix(root).ok()?.to_path_buf();
             Some((relative, rust_line))
-        });
-        let hit = found.next()?;
-        found.next().is_none().then_some(hit)
+        })
     };
     if let Some(module) = matching_module(&files, source)
-        && let Some(hit) = unique(&[module])
+        && let Some(hit) = first(&[module])
     {
         return Some(hit);
     }
     let modules: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
-    unique(&modules)
+    first(&modules)
 }
 
 pub(crate) fn mapped_items(root: &Path, sources: &[PathBuf]) -> Vec<MappedItem> {
@@ -280,7 +287,29 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_header_function_emitted_by_two_modules() {
+    fn maps_a_header_function_missing_from_the_sidecar() {
+        let root = scratch("unlisted");
+        let header = root.join("kstring.h");
+        fs::write(
+            &header,
+            "static inline int kputl(long c, kstring_t *s) {\n    return 0;\n}\n",
+        )
+        .unwrap();
+        write_module(
+            &root,
+            "kstring",
+            "unsafe extern \"C\" fn ksprintf() -> i32 {\n    0\n}\nunsafe extern \"C\" fn kputl(c: i64, s: *mut u8) -> i32 {\n    0\n}\n",
+            "{\"ksprintf\":\"int ksprintf(void) { return 0; }\"}",
+        );
+        let mapped = declaration(&root, &header, "kputl", 1).unwrap();
+        assert_eq!(mapped.0, PathBuf::from("src").join("kstring.rs"));
+        assert_eq!(mapped.1, 4);
+        assert!(declaration(&root, &header, "missing", 1).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn maps_a_header_function_emitted_by_two_modules_to_the_first() {
         let root = scratch("ambiguous");
         let header = root.join("shared.h");
         fs::write(&header, "static int shared(void) {\n    return 1;\n}\n").unwrap();
@@ -296,7 +325,8 @@ mod tests {
             "unsafe extern \"C\" fn shared() -> i32 {\n    1\n}\n",
             "{\"shared\":\"#include \\\"shared.h\\\"\"}",
         );
-        assert!(declaration(&root, &header, "shared", 1).is_none());
+        let mapped = declaration(&root, &header, "shared", 1).unwrap();
+        assert_eq!(mapped.0, PathBuf::from("src").join("left.rs"));
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -44,6 +44,26 @@ fn assert_captured(project: &Path, system: &str, database: &str) {
         .find(|command| command.file.ends_with("packet.c"))
         .expect("packet.c was not captured");
     assert!(command.directory.join(&command.file).is_file());
+    if let Ok(shim) = std::env::var("OXIDISE_TEST_SHIM") {
+        let output = Command::new(env!("CARGO_BIN_EXE_oxidise"))
+            .current_dir(project)
+            .args([
+                "analyze",
+                "--project",
+                ".",
+                "--trusted",
+                "--shim",
+                &shim,
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
 
 #[test]
