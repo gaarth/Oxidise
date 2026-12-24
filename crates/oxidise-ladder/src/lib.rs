@@ -2,6 +2,7 @@
 
 #![deny(missing_docs)]
 
+pub mod repair;
 pub mod source;
 
 use std::fs;

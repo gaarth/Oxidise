@@ -611,7 +611,7 @@ pub fn isolate_implicit_unsafe(source: &str) -> Result<Option<String>, syn::Erro
     Ok(Some(rewritten))
 }
 
-fn position(source: &str, point: LineColumn) -> Option<usize> {
+pub(crate) fn position(source: &str, point: LineColumn) -> Option<usize> {
     let mut offset = 0;
     for (index, line) in source.split_inclusive('\n').enumerate() {
         if index + 1 == point.line {

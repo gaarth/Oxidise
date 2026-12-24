@@ -381,15 +381,41 @@ pub(crate) fn migrate(project: &Project, options: Options<'_>) -> Result<String>
         .iter()
         .map(|flag| json!({ "construct": flag.name, "requirement": flag.requirement }))
         .collect();
+    let mut build = cargo_gate(&execution, &rust);
+    let mut repairs = Vec::new();
+    if build.is_err() {
+        let repaired = oxidise_ladder::repair::repair_modules(&rust.join("src"))?;
+        if !repaired.is_empty() {
+            let retry = cargo_gate(&execution, &rust);
+            if retry.is_ok() {
+                build = retry;
+                repairs = repaired
+                    .iter()
+                    .map(|module| {
+                        json!({
+                            "module": module.path.strip_prefix(&rust).unwrap_or(&module.path),
+                            "rules": module.rules,
+                        })
+                    })
+                    .collect();
+            } else {
+                for module in &repaired {
+                    fs::write(&module.path, &module.original).with_context(|| {
+                        format!("restoring {} after a failed repair", module.path.display())
+                    })?;
+                }
+            }
+        }
+    }
     fs::write(
         artifact.join("translation.json"),
         serde_json::to_vec_pretty(&json!({
             "engine_commit": oxidise_l0::C2RUST_COMMIT,
             "flagged": flags,
+            "repairs": repairs,
             "translation_units": bundle.units.len(),
         }))?,
     )?;
-    let build = cargo_gate(&execution, &rust);
     let mut verification = Verification {
         build: if build.is_ok() {
             BuildStatus::Pass

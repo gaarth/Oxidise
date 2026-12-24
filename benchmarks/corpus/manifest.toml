@@ -427,6 +427,7 @@ flags = ["-Isrc"]
 [recipe."zlib"]
 files = ["LICENSE", "adler32.c", "crc32.c", "zutil.h", "zlib.h", "zconf.h", "crc32.h"]
 tests = ["probe.c"]
+flags = ["-DZ_NO_ADLER32_SIMD", "-DZ_NO_PCLMUL"]
 
 [recipe."parson"]
 files = ["LICENSE", "parson.c", "parson.h", "tests.c", "tests"]
