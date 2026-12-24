@@ -1,0 +1,18 @@
+{
+  "headers": ["jsmn.h"],
+  "types": [
+    {
+      "id": "jsmntok_t",
+      "c_type": "jsmntok_t",
+      "rust_type": "rust::src::jsmn::jsmntok_t",
+      "fields": ["type", "start", "end", "size"],
+      "rust_fields": {"type": "type_0"}
+    },
+    {
+      "id": "jsmn_parser",
+      "c_type": "jsmn_parser",
+      "rust_type": "rust::src::jsmn::jsmn_parser",
+      "fields": ["pos", "toknext", "toksuper"]
+    }
+  ]
+}

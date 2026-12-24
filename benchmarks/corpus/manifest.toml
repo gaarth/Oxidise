@@ -10,6 +10,7 @@ source = "https://github.com/zserge/jsmn/tree/fdcef3ebf886fa210d14956d3c068a653e
 licence = "MIT"
 build_command = "make jsmn-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]
