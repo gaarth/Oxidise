@@ -1,23 +1,21 @@
 # Upstream C2Rust limits for v1
 
-Recorded 2026-12-24 against the v1 exit. Tier B compiled 11/15 on both
-the Oxidise path and direct C2Rust at commit
-`e9ccd715597f7d63e8635629f4450e040a230118`. The four failures below are in
-C2Rust's emitted Rust. Direct translation of the same modules fails with
-the same errors, so the gap belongs to the baseline, not to the adapter,
-the mapping, or the L1 lifts.
+Updated 2026-12-24 against the v1 exit. Direct C2Rust at commit
+`e9ccd715597f7d63e8635629f4450e040a230118` builds 12/15 Tier B modules.
+The Oxidise path builds 14/15.
 
-| Project | Status | Failure in C2Rust output |
+| Project | Status | Resolution |
 |---|---|---|
-| libdeflate | UPSTREAM | x86 intrinsic types in the emitted Rust do not build. |
-| zlib | UPSTREAM | x86 intrinsic types in the emitted Rust do not build. |
-| sds | UPSTREAM | The emitted Rust takes references to unaligned packed fields, which Rust rejects. |
-| hashmap.c | UPSTREAM | The emitted Rust passes callbacks with incompatible function pointer types. |
+| sds | REPAIRED | C2Rust takes references to unaligned packed fields, which Rust rejects. The L0 repair turns them into unaligned raw-pointer reads and writes. |
+| hashmap.c | REPAIRED | C2Rust casts `size_t` callbacks to `c_ulong` function pointer types. The L0 repair uses `size_t` in those casts where both are 64-bit, so the ABI is unchanged. |
+| zlib | CONFIGURED | The recipe defines `Z_NO_ADLER32_SIMD` and `Z_NO_PCLMUL`, zlib's documented switches for its portable code paths. Both the C build and the translation use them. |
+| libdeflate | UPSTREAM | C2Rust drops the x86 SIMD functions and emits unaligned vector types it does not define. libdeflate has no switch for a portable build on x86. |
 
-The hard rules keep C2Rust pinned and invoked only as a subprocess, so
-v1 does not fork, patch, or post-edit its output to close these. The
-own L0 backend in M3.0 owns them: parity with the C2Rust baseline is its
-entry gate, and these four modules are its first targets beyond parity.
-The Tier B compile gate is reported as 11/15 with this record, not
-reclassified. [Implementation plan](IMPLEMENTATION_PLAN.md) ·
+L0 repairs run only when the C2Rust output fails to build, and they are kept
+only when the build then passes. Each kept repair is listed under `repairs` in
+`translation.json`. C2Rust itself stays pinned and runs only as a subprocess.
+
+libdeflate belongs to the own L0 backend in M3.0. Parity with the C2Rust
+baseline is that backend's entry gate, and libdeflate is its first target beyond
+parity. [Implementation plan](IMPLEMENTATION_PLAN.md) ·
 [Corpus manifest](../benchmarks/corpus/manifest.toml)
