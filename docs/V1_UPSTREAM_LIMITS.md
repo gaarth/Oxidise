@@ -17,5 +17,6 @@ only when the build then passes. Each kept repair is listed under `repairs` in
 
 libdeflate belongs to the own L0 backend in M3.0. Parity with the C2Rust
 baseline is that backend's entry gate, and libdeflate is its first target beyond
-parity. [Implementation plan](IMPLEMENTATION_PLAN.md) ·
+parity. v1 exits with this gap under [ADR 025](adr/0025-v1-libdeflate-exception.md).
+[Implementation plan](IMPLEMENTATION_PLAN.md) ·
 [Corpus manifest](../benchmarks/corpus/manifest.toml)
