@@ -28,6 +28,8 @@ struct Item {
     fields: Vec<String>,
     #[serde(default)]
     rust_fields: BTreeMap<String, String>,
+    #[serde(default)]
+    source: Option<oxidise_ir::SourceLocation>,
 }
 
 pub(in crate::project) fn measure(
@@ -48,19 +50,7 @@ pub(in crate::project) fn measure(
     }
     let mut uncovered = BTreeSet::new();
     for record in bundle.units.iter().flat_map(|unit| &unit.structs) {
-        let covered = inventory.types.iter().any(|item| {
-            item.id == record.name
-                && item
-                    .fields
-                    .iter()
-                    .map(String::as_str)
-                    .collect::<BTreeSet<_>>()
-                    == record
-                        .fields
-                        .iter()
-                        .map(|field| field.name.as_str())
-                        .collect()
-        });
+        let covered = inventory.types.iter().any(|item| covers(item, record));
         if !covered {
             uncovered.insert(format!(
                 "{} at {}:{}",
@@ -205,6 +195,21 @@ pub(in crate::project) fn measure(
     Ok(check(status, &report.to_string()))
 }
 
+fn covers(item: &Item, record: &oxidise_ir::StructItem) -> bool {
+    (item.id == record.name
+        || (record.name.is_empty() && item.source.as_ref() == Some(&record.location)))
+        && item
+            .fields
+            .iter()
+            .map(String::as_str)
+            .collect::<BTreeSet<_>>()
+            == record
+                .fields
+                .iter()
+                .map(|field| field.name.as_str())
+                .collect()
+}
+
 fn identifier(value: &str) -> bool {
     let mut chars = value.bytes();
     chars
@@ -245,4 +250,31 @@ fn observations(bytes: &[u8], items: &[Item]) -> Result<Vec<Value>> {
         "unexpected extra layout observations"
     );
     Ok(types)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn anonymous_record_requires_matching_location_and_fields() {
+        let item: Item = serde_json::from_value(json!({
+            "id": "token", "c_type": "token", "rust_type": "rust::token",
+            "fields": ["value"],
+            "source": {"file": "token.h", "line": 4, "column": 9}
+        }))
+        .unwrap();
+        let mut record: oxidise_ir::StructItem = serde_json::from_value(json!({
+            "id": "record", "name": "",
+            "location": {"file": "token.h", "line": 4, "column": 9},
+            "fields": [{"name": "value", "type_name": "int"}]
+        }))
+        .unwrap();
+        assert!(covers(&item, &record));
+        record.location.line += 1;
+        assert!(!covers(&item, &record));
+        record.location.line -= 1;
+        record.fields[0].name = "other".into();
+        assert!(!covers(&item, &record));
+    }
 }

@@ -5,6 +5,7 @@
       "id": "jsmntok_t",
       "c_type": "jsmntok_t",
       "rust_type": "rust::src::jsmn::jsmntok_t",
+      "source": {"file": "jsmn.h", "line": 69, "column": 9},
       "fields": ["type", "start", "end", "size"],
       "rust_fields": {"type": "type_0"}
     },
@@ -12,6 +13,7 @@
       "id": "jsmn_parser",
       "c_type": "jsmn_parser",
       "rust_type": "rust::src::jsmn::jsmn_parser",
+      "source": {"file": "jsmn.h", "line": 83, "column": 9},
       "fields": ["pos", "toknext", "toksuper"]
     }
   ]
