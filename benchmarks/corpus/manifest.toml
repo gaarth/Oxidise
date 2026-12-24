@@ -48,6 +48,7 @@ source = "https://github.com/codeplea/tinyexpr/tree/ba2e32bbcc2d1e644a7e132d24c2
 licence = "Zlib"
 build_command = "make corpus-test"
 original_test_command = "make check"
+layout = "layout.json"
 use_rust = true
 
 [[project]]

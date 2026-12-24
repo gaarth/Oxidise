@@ -1,0 +1,12 @@
+{
+  "headers": ["tinyexpr.h"],
+  "types": [
+    {
+      "id": "te_variable",
+      "c_type": "te_variable",
+      "rust_type": "rust::src::tinyexpr::te_variable",
+      "fields": ["name", "address", "type", "context"],
+      "rust_fields": {"type": "type_0"}
+    }
+  ]
+}
