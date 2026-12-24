@@ -412,6 +412,169 @@ pub fn init_cmake_project(root: &Path, container: bool) -> Result<Manifest, Inge
     ))
 }
 
+fn run_capture_step(root: &Path, step: &str, command: &mut Command) -> Result<(), IngestError> {
+    let path = llvm_tool_path().map_err(|err| IngestError::Io {
+        detail: err.to_string(),
+    })?;
+    let output = command
+        .current_dir(root)
+        .env("PATH", path)
+        .output()
+        .map_err(|err| IngestError::Io {
+            detail: format!("FR-ING-002: launching {step}: {err}"),
+        })?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(IngestError::Io {
+            detail: format!(
+                "FR-ING-002: {step} failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        })
+    }
+}
+
+fn captured_manifest(
+    root: &Path,
+    container: bool,
+    system: BuildSystem,
+    database: &str,
+) -> Result<Manifest, IngestError> {
+    let text = fs::read_to_string(root.join(database)).map_err(|err| IngestError::Io {
+        detail: format!("FR-ING-002: reading {database}: {err}"),
+    })?;
+    let capture = parse_compile_commands(&text);
+    if capture.commands.is_empty() {
+        return Err(IngestError::Io {
+            detail: format!("FR-ING-002: {database} lists no compile commands"),
+        });
+    }
+    Ok(manifest_from_capture(
+        root, container, system, capture, database,
+    ))
+}
+
+/// Configures a Meson project in a private build directory and reads its native database.
+pub fn init_meson_project(root: &Path, container: bool) -> Result<Manifest, IngestError> {
+    const BUILD_DIR: &str = ".oxidise/meson-capture";
+    const DATABASE: &str = ".oxidise/meson-capture/compile_commands.json";
+    let build = root.join(BUILD_DIR);
+    if build.exists() {
+        fs::remove_dir_all(&build).map_err(|err| IngestError::Io {
+            detail: format!("clearing {BUILD_DIR}: {err}"),
+        })?;
+    }
+    run_capture_step(
+        root,
+        "Meson setup",
+        Command::new("meson").args(["setup", BUILD_DIR]),
+    )?;
+    captured_manifest(root, container, BuildSystem::Meson, DATABASE)
+}
+
+/// Configures an Autotools project out of tree and captures its Make build with Bear.
+///
+/// A project without a generated `configure` script is bootstrapped with `autoreconf -fi`,
+/// which writes the generated build files into the source tree.
+pub fn init_autotools_project(root: &Path, container: bool) -> Result<Manifest, IngestError> {
+    const BUILD_DIR: &str = ".oxidise/autotools-capture";
+    const DATABASE: &str = ".oxidise/autotools-capture/compile_commands.json";
+    if !root.join("configure").is_file() {
+        run_capture_step(root, "autoreconf", Command::new("autoreconf").arg("-fi"))?;
+    }
+    let build = root.join(BUILD_DIR);
+    fs::create_dir_all(&build).map_err(|err| IngestError::Io {
+        detail: err.to_string(),
+    })?;
+    run_capture_step(
+        &build,
+        "configure",
+        Command::new("sh").arg(root.join("configure")),
+    )?;
+    run_capture_step(
+        &build,
+        "Bear/Make",
+        Command::new("bear").args(["--output", "compile_commands.json", "--", "make", "-B"]),
+    )?;
+    captured_manifest(root, container, BuildSystem::Autotools, DATABASE)
+}
+
+/// Extracts C compile actions from a Bazel workspace with `bazel aquery`.
+pub fn init_bazel_project(root: &Path, container: bool) -> Result<Manifest, IngestError> {
+    const DATABASE: &str = ".oxidise/bazel-compile-commands.json";
+    let path = llvm_tool_path().map_err(|err| IngestError::Io {
+        detail: err.to_string(),
+    })?;
+    let output = Command::new("bazel")
+        .args([
+            "aquery",
+            "--output=jsonproto",
+            "mnemonic(\"CppCompile\", //...)",
+        ])
+        .current_dir(root)
+        .env("PATH", path)
+        .output()
+        .map_err(|err| IngestError::Io {
+            detail: format!("FR-ING-002: launching Bazel: {err}"),
+        })?;
+    if !output.status.success() {
+        return Err(IngestError::Io {
+            detail: format!(
+                "FR-ING-002: Bazel aquery failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        });
+    }
+    let database = bazel_compile_commands(root, &output.stdout)?;
+    fs::create_dir_all(root.join(".oxidise"))
+        .and_then(|()| fs::write(root.join(DATABASE), database))
+        .map_err(|err| IngestError::Io {
+            detail: err.to_string(),
+        })?;
+    captured_manifest(root, container, BuildSystem::Bazel, DATABASE)
+}
+
+/// Converts `bazel aquery --output=jsonproto` compile actions into a compilation database.
+///
+/// Each action's source is the argument after `-c`. Paths stay relative to the workspace
+/// root, where Bazel's `bazel-out` convenience link resolves generated inputs.
+pub fn bazel_compile_commands(root: &Path, aquery: &[u8]) -> Result<String, IngestError> {
+    let value: serde_json::Value =
+        serde_json::from_slice(aquery).map_err(|err| IngestError::Io {
+            detail: format!("FR-ING-002: decoding Bazel aquery output: {err}"),
+        })?;
+    let entries: Vec<_> = value["actions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|action| action["mnemonic"] == "CppCompile")
+        .filter_map(|action| {
+            let arguments: Vec<&str> = action["arguments"]
+                .as_array()?
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            let file = arguments
+                .windows(2)
+                .find_map(|pair| (pair[0] == "-c").then_some(pair[1]))?;
+            Path::new(file)
+                .extension()
+                .is_some_and(|ext| ext == "c")
+                .then(|| {
+                    serde_json::json!({
+                        "directory": root,
+                        "file": file,
+                        "arguments": arguments,
+                    })
+                })
+        })
+        .collect();
+    serde_json::to_string(&entries).map_err(|err| IngestError::Io {
+        detail: err.to_string(),
+    })
+}
+
 fn manifest_from_capture(
     root: &Path,
     container: bool,
@@ -883,6 +1046,29 @@ mod tests {
                 .any(|item| item.contains("2026-12-14") && item.contains("meson"))
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bazel_compile_actions_become_c_database_entries() {
+        let root = Path::new("/workspace");
+        let aquery = br#"{"actions":[
+            {"mnemonic":"CppCompile","arguments":["/usr/bin/gcc","-Iinclude","-c","src/packet.c","-o","bazel-out/packet.o"]},
+            {"mnemonic":"CppCompile","arguments":["/usr/bin/g++","-c","src/tool.cc","-o","bazel-out/tool.o"]},
+            {"mnemonic":"CppLink","arguments":["/usr/bin/gcc","-o","bazel-out/packet"]}
+        ]}"#;
+        let database = bazel_compile_commands(root, aquery).unwrap();
+        let capture = parse_compile_commands(&database);
+        assert!(capture.invalid.is_empty());
+        assert_eq!(capture.commands.len(), 1);
+        assert_eq!(capture.commands[0].file, PathBuf::from("src/packet.c"));
+        assert_eq!(capture.commands[0].directory, root);
+        assert_eq!(capture.commands[0].arguments[0], "/usr/bin/gcc");
+    }
+
+    #[test]
+    fn bazel_output_that_is_not_json_is_an_error() {
+        let err = bazel_compile_commands(Path::new("/workspace"), b"not json").unwrap_err();
+        assert!(err.to_string().contains("FR-ING-002"));
     }
 
     #[test]

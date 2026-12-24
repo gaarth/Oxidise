@@ -8,8 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail, ensure};
 use oxidise_ingest::{
-    BuildSystem, detect_build_system, init_c_file, init_cmake_project, init_make_project,
-    init_project, manifest_hash, write_manifest,
+    BuildSystem, detect_build_system, init_autotools_project, init_bazel_project, init_c_file,
+    init_cmake_project, init_make_project, init_meson_project, init_project, manifest_hash,
+    write_manifest,
 };
 use oxidise_l0::{C2RUST_COMMIT, C2RustBackend, L0Engine, cargo_check_layout};
 use oxidise_ladder::{apply_box_vec, apply_transactional};
@@ -45,6 +46,9 @@ pub fn init(path: &Path, container: bool, dry_run: bool) -> Result<InitOutput> {
             match detect_build_system(&path) {
                 BuildSystem::Cmake => init_cmake_project(&path, container),
                 BuildSystem::Make => init_make_project(&path, container),
+                BuildSystem::Meson => init_meson_project(&path, container),
+                BuildSystem::Autotools => init_autotools_project(&path, container),
+                BuildSystem::Bazel => init_bazel_project(&path, container),
                 _ => init_project(&path, container),
             }
         } else {
