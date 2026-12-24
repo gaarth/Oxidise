@@ -1052,7 +1052,7 @@ mod tests {
     fn bazel_compile_actions_become_c_database_entries() {
         let root = Path::new("/workspace");
         let aquery = br#"{"actions":[
-            {"mnemonic":"CppCompile","arguments":["/usr/bin/gcc","-Iinclude","-c","src/packet.c","-o","bazel-out/packet.o"]},
+            {"mnemonic":"CppCompile","arguments":["/usr/bin/gcc","-I","include","-c","src/packet.c","-o","bazel-out/packet.o"]},
             {"mnemonic":"CppCompile","arguments":["/usr/bin/g++","-c","src/tool.cc","-o","bazel-out/tool.o"]},
             {"mnemonic":"CppLink","arguments":["/usr/bin/gcc","-o","bazel-out/packet"]}
         ]}"#;
