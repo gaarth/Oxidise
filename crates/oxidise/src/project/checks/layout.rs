@@ -143,15 +143,30 @@ pub(in crate::project) fn measure(
             rust_code,
             "println!(\"{{}} {{}}\", std::mem::size_of::<{rust_type}>(), std::mem::align_of::<{rust_type}>());"
         )?;
-        let probes = probes(item)?;
-        for probe in &probes {
+        let (offsets, bits) = probes(item)?;
+        for probe in &offsets {
             writeln!(c, "{}", probe.c)?;
             writeln!(rust_code, "{}", probe.rust)?;
         }
         expected.push(json!({
             "id": item.id,
-            "fields": probes.iter().map(|probe| &probe.id).collect::<Vec<_>>(),
+            "fields": offsets.iter().map(|probe| &probe.id).collect::<Vec<_>>(),
         }));
+        if !bits.is_empty() {
+            writeln!(c, "printf(\"%zu 1\\n\", sizeof({c_type}) * 8);")?;
+            writeln!(
+                rust_code,
+                "println!(\"{{}} 1\", std::mem::size_of::<{rust_type}>() * 8);"
+            )?;
+            for probe in &bits {
+                writeln!(c, "{}", probe.c)?;
+                writeln!(rust_code, "{}", probe.rust)?;
+            }
+            expected.push(json!({
+                "id": format!("{}__bits", item.id),
+                "fields": bits.iter().map(|probe| &probe.id).collect::<Vec<_>>(),
+            }));
+        }
     }
     c.push_str("return 0;\n}\n");
     rust_code.push_str("}\n");
@@ -229,7 +244,9 @@ pub(in crate::project) fn measure(
     Ok(check(status, &report.to_string()))
 }
 
-fn probes(item: &Item) -> Result<Vec<Probe>> {
+/// Byte offsets for the type, then bit positions and widths for its bitfields.
+/// Bit values are reported as a companion type sized in bits so they validate as offsets.
+fn probes(item: &Item) -> Result<(Vec<Probe>, Vec<Probe>)> {
     let (c_type, rust_type) = (&item.c_type, &item.rust_type);
     let offset = |id: String, c_path: &str, rust_path: &str| -> Result<Probe> {
         ensure!(
@@ -244,13 +261,8 @@ fn probes(item: &Item) -> Result<Vec<Probe>> {
             ),
         })
     };
-    let mut seen = BTreeSet::new();
     let mut probes = Vec::new();
-    let named = item
-        .fields
-        .iter()
-        .chain(&item.bitfields)
-        .chain(item.members.iter().flat_map(|member| &member.fields));
+    let mut bits = Vec::new();
     ensure!(
         item.rust_fields
             .keys()
@@ -294,7 +306,7 @@ fn probes(item: &Item) -> Result<Vec<Probe>> {
             ("bit", "1", "first_bit", "1"),
             ("width", "~0", "bit_count", "!0"),
         ] {
-            probes.push(Probe {
+            bits.push(Probe {
                 id: format!("{field}@{suffix}"),
                 c: format!(
                     "{{ {c_type} v; memset(&v, 0, sizeof v); v.{field} = {value}; printf(\"%zu\\n\", oxidise_{index}((const unsigned char *)&v, sizeof v)); }}"
@@ -305,10 +317,15 @@ fn probes(item: &Item) -> Result<Vec<Probe>> {
             });
         }
     }
-    for name in named {
-        ensure!(seen.insert(name), "duplicate ABI field ID {name}");
+    let mut seen = BTreeSet::new();
+    for probe in probes.iter().chain(&bits) {
+        ensure!(
+            seen.insert(&probe.id),
+            "duplicate ABI field ID {}",
+            probe.id
+        );
     }
-    Ok(probes)
+    Ok((probes, bits))
 }
 
 fn covers(item: &Item, record: &oxidise_ir::StructItem) -> bool {
@@ -468,27 +485,38 @@ mod tests {
         assert!(!covers(&item, &record("", 12, &["off", "missing"])));
         assert!(!covers(&item, &record("parser", 1, &["nread", "unlisted"])));
 
-        let probes = probes(&item).unwrap();
-        let ids: Vec<_> = probes.iter().map(|probe| probe.id.as_str()).collect();
+        let (offsets, bits) = probes(&item).unwrap();
+        let ids = |probes: &[Probe]| -> Vec<String> {
+            probes.iter().map(|probe| probe.id.clone()).collect()
+        };
         assert_eq!(
-            ids,
-            [
-                "nread",
-                "number",
-                "text",
-                "spans[0].off",
-                "spans[0].len",
-                "type@bit",
-                "type@width",
-                "flags@bit",
-                "flags@width"
-            ]
+            ids(&offsets),
+            ["nread", "number", "text", "spans[0].off", "spans[0].len"]
         );
-        assert!(probes[1].c.contains("offsetof(struct parser, number)"));
-        assert!(probes[1].rust.contains("(*base).c2rust_unnamed.number"));
-        assert!(probes[3].rust.contains("(*base).spans[0].off"));
-        assert!(probes[5].rust.contains("v.set_type_0(1)"));
-        assert!(probes[6].c.contains("v.type = ~0"));
+        assert_eq!(
+            ids(&bits),
+            ["type@bit", "type@width", "flags@bit", "flags@width"]
+        );
+        assert!(offsets[1].c.contains("offsetof(struct parser, number)"));
+        assert!(offsets[1].rust.contains("(*base).c2rust_unnamed.number"));
+        assert!(offsets[3].rust.contains("(*base).spans[0].off"));
+        assert!(bits[0].rust.contains("v.set_type_0(1)"));
+        assert!(bits[1].c.contains("v.type = ~0"));
+    }
+
+    #[test]
+    fn members_may_share_field_names_under_different_paths() {
+        let item: Item = serde_json::from_value(json!({
+            "id": "token", "c_type": "token", "rust_type": "rust::token",
+            "fields": ["data"],
+            "members": [
+                {"c_path": "data.alias", "rust_path": "data.alias", "fields": ["value"]},
+                {"c_path": "data.anchor", "rust_path": "data.anchor", "fields": ["value"]}
+            ]
+        }))
+        .unwrap();
+        let (offsets, _) = probes(&item).unwrap();
+        assert_eq!(offsets.len(), 3);
     }
 
     #[test]
