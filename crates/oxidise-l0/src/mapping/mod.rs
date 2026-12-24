@@ -57,9 +57,55 @@ fn matching_module<'a>(files: &'a [PathBuf], source: &Path) -> Option<&'a Path> 
     candidates.next().is_none().then_some(first.as_path())
 }
 
-/// Finds an emitted function backed by a declaration snippet that contains its original C line.
+fn matches_symbol(symbol: &str, c_name: &str) -> bool {
+    symbol == c_name
+        || symbol
+            .strip_prefix(c_name)
+            .and_then(|rest| rest.strip_prefix('_'))
+            .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_digit()))
+}
+
+fn names_function(line: &str, name: &str) -> bool {
+    let mut rest = line;
+    while let Some(index) = rest.find(name) {
+        let before = rest[..index].chars().next_back();
+        let after = rest[index + name.len()..].chars().next();
+        let boundary = |character: Option<char>| {
+            character.is_none_or(|c| !c.is_ascii_alphanumeric() && c != '_')
+        };
+        if boundary(before) && boundary(after) {
+            return true;
+        }
+        rest = &rest[index + name.len()..];
+    }
+    false
+}
+
+fn module_match(module: &Path, c_name: &str, c_line: &str) -> Option<usize> {
+    let rust = fs::read_to_string(module).ok()?;
+    let declarations = read_sidecar(module)?;
+    let mut found = declarations.iter().filter_map(|(symbol, snippet)| {
+        if !matches_symbol(symbol, c_name) {
+            return None;
+        }
+        let snippet_hit = snippet.lines().any(|line| line.trim() == c_line);
+        if snippet_hit || names_function(c_line, c_name) {
+            function_line(&rust, symbol)
+        } else {
+            None
+        }
+    });
+    let rust_line = found.next()?;
+    found.next().is_none().then_some(rust_line)
+}
+
+/// Finds an emitted function for a captured C declaration line.
 ///
-/// Both module and declaration matches must be unambiguous. Returned paths are relative to the output.
+/// The C line must be unique in its source file. A sidecar snippet match is
+/// preferred. Header functions also match when the C line names the function
+/// and exactly one emitted Rust declaration carries that name, because C2Rust
+/// slices sidecar text from the translation unit rather than the header.
+/// Returned paths are relative to the output.
 pub fn declaration(
     root: &Path,
     source: &Path,
@@ -67,8 +113,6 @@ pub fn declaration(
     line: u32,
 ) -> Option<(PathBuf, usize)> {
     let files = rust_files(&root.join("src"));
-    let module = matching_module(&files, source)?;
-    let rust = fs::read_to_string(module).ok()?;
     let original = fs::read_to_string(source).ok()?;
     let line = usize::try_from(line).ok()?.checked_sub(1)?;
     let c_line = original.lines().nth(line)?.trim();
@@ -81,24 +125,22 @@ pub fn declaration(
     {
         return None;
     }
-    let declarations = read_sidecar(module)?;
-    let mut found = declarations.iter().filter_map(|(symbol, snippet)| {
-        let matches_name = symbol == c_name
-            || symbol
-                .strip_prefix(c_name)
-                .and_then(|rest| rest.strip_prefix('_'))
-                .is_some_and(|suffix| {
-                    !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_digit())
-                });
-        if matches_name && snippet.lines().any(|line| line.trim() == c_line) {
-            function_line(&rust, symbol)
-        } else {
-            None
-        }
-    });
-    let rust_line = found.next()?;
-    let relative = module.strip_prefix(root).ok()?.to_path_buf();
-    found.next().is_none().then_some((relative, rust_line))
+    let unique = |modules: &[&Path]| {
+        let mut found = modules.iter().filter_map(|module| {
+            let rust_line = module_match(module, c_name, c_line)?;
+            let relative = module.strip_prefix(root).ok()?.to_path_buf();
+            Some((relative, rust_line))
+        });
+        let hit = found.next()?;
+        found.next().is_none().then_some(hit)
+    };
+    if let Some(module) = matching_module(&files, source)
+        && let Some(hit) = unique(&[module])
+    {
+        return Some(hit);
+    }
+    let modules: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
+    unique(&modules)
 }
 
 pub(crate) fn mapped_items(root: &Path, sources: &[PathBuf]) -> Vec<MappedItem> {
@@ -153,4 +195,108 @@ pub(crate) fn mapped_items(root: &Path, sources: &[PathBuf]) -> Vec<MappedItem> 
         }
     }
     items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(label: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("oxidise-map-{label}-{nanos}"));
+        fs::create_dir_all(dir.join("src")).unwrap();
+        dir
+    }
+
+    fn write_module(root: &Path, stem: &str, rust: &str, sidecar: &str) {
+        fs::write(root.join("src").join(format!("{stem}.rs")), rust).unwrap();
+        fs::write(
+            root.join("src").join(format!("{stem}.c_decls.json")),
+            sidecar,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn maps_a_c_file_function_from_its_sidecar_snippet() {
+        let root = scratch("c-file");
+        let source = root.join("demo.c");
+        fs::write(&source, "int add(int n) {\n    return n + 1;\n}\n").unwrap();
+        write_module(
+            &root,
+            "demo",
+            "pub unsafe extern \"C\" fn add(n: i32) -> i32 {\n    n + 1\n}\n",
+            "{\"add\":\"int add(int n) {\\n    return n + 1;\\n}\"}",
+        );
+        let mapped = declaration(&root, &source, "add", 1).unwrap();
+        assert_eq!(mapped.0, PathBuf::from("src").join("demo.rs"));
+        assert_eq!(mapped.1, 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn maps_a_header_function_when_the_sidecar_was_sliced_from_the_c_file() {
+        let root = scratch("header");
+        let header = root.join("jsmn.h");
+        fs::write(
+            &header,
+            "static int jsmn_parse_primitive(void) {\n    return 1;\n}\n",
+        )
+        .unwrap();
+        write_module(
+            &root,
+            "jsmn",
+            "unsafe extern \"C\" fn jsmn_parse_primitive() -> i32 {\n    1\n}\n",
+            "{\"jsmn_parse_primitive\":\"#include \\\"jsmn.h\\\"\"}",
+        );
+        let mapped = declaration(&root, &header, "jsmn_parse_primitive", 1).unwrap();
+        assert_eq!(mapped.0, PathBuf::from("src").join("jsmn.rs"));
+        assert_eq!(mapped.1, 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn maps_a_header_function_into_the_including_translation_unit() {
+        let root = scratch("adapter");
+        let header = root.join("json.h");
+        fs::write(
+            &header,
+            "json_weak struct json_value_s *json_parse_ex(const void *src) {\n    return 0;\n}\n",
+        )
+        .unwrap();
+        write_module(
+            &root,
+            "adapter",
+            "pub unsafe extern \"C\" fn json_parse_ex(src: *const u8) -> *mut u8 {\n    0 as *mut u8\n}\n",
+            "{\"json_parse_ex\":\"#include \\\"json.h\\\"\"}",
+        );
+        let mapped = declaration(&root, &header, "json_parse_ex", 1).unwrap();
+        assert_eq!(mapped.0, PathBuf::from("src").join("adapter.rs"));
+        assert_eq!(mapped.1, 1);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn rejects_a_header_function_emitted_by_two_modules() {
+        let root = scratch("ambiguous");
+        let header = root.join("shared.h");
+        fs::write(&header, "static int shared(void) {\n    return 1;\n}\n").unwrap();
+        write_module(
+            &root,
+            "left",
+            "unsafe extern \"C\" fn shared() -> i32 {\n    1\n}\n",
+            "{\"shared\":\"#include \\\"shared.h\\\"\"}",
+        );
+        write_module(
+            &root,
+            "right",
+            "unsafe extern \"C\" fn shared() -> i32 {\n    1\n}\n",
+            "{\"shared\":\"#include \\\"shared.h\\\"\"}",
+        );
+        assert!(declaration(&root, &header, "shared", 1).is_none());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

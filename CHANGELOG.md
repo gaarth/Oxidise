@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Map header functions to the emitted Rust declaration when the C2Rust sidecar was sliced from the translation unit.
 - Capture standalone C and Make builds, discover LLVM and the shim, and use the active project for the core commands.
 - Apply verified source lifts to mapped functions and record each rollback and explicit unsafe justification.
 - Rebuild during verification so stale Cargo artifacts cannot approve changed Rust sources.
