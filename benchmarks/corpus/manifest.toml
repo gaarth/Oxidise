@@ -23,6 +23,7 @@ source = "https://github.com/benhoyt/inih/tree/5cc5e2c24642513aaa5b19126aad42d0e
 licence = "BSD-3-Clause"
 build_command = "make inih-test"
 original_test_command = "make check"
+layout_not_applicable = "The API exposes no project-defined record layout; FILE is used only through pointers."
 use_rust = true
 
 [[project]]

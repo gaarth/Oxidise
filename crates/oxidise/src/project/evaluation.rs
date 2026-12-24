@@ -38,6 +38,8 @@ struct Entry {
     original_test_command: String,
     layout: Option<PathBuf>,
     #[serde(default)]
+    layout_not_applicable: Option<String>,
+    #[serde(default)]
     use_rust: bool,
 }
 
@@ -128,6 +130,13 @@ pub(crate) fn run(
     let mut seen = BTreeSet::new();
     for entry in &entries {
         ensure!(seen.insert(&entry.id), "duplicate corpus ID {}", entry.id);
+        if let Some(reason) = &entry.layout_not_applicable {
+            ensure!(
+                entry.layout.is_none() && !reason.trim().is_empty(),
+                "layout_not_applicable requires a reason and no inventory for {}",
+                entry.id
+            );
+        }
         ensure!(
             [
                 &entry.version,
@@ -402,6 +411,9 @@ fn measure_layout(
     rust: &Path,
     bundle: Option<&IrBundle>,
 ) -> Value {
+    if let Some(reason) = &entry.layout_not_applicable {
+        return json!({"status": "not_applicable", "detail": reason});
+    }
     let (Some(path), Some(bundle)) = (entry.layout.as_deref(), bundle) else {
         return Value::Null;
     };
