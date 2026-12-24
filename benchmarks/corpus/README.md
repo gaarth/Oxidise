@@ -20,7 +20,8 @@ with several translation units, the scope is the manifest's module list.
 For example, zlib and libdeflate exercise their checksums, LZ4 covers raw
 block compression, and uriparser covers ANSI escaping. C support files
 listed in a recipe are linked in both arms.
-Each prepared project's test executable has a 30-second deadline in both arms.
+Each prepared project's test executable has a 30-second deadline in both arms,
+except http-parser, which has a 180-second deadline in both arms.
 
 Reported rates count projects. Missing builds or tests remain in the
 denominator. Layout totals count measured types, with uncovered records

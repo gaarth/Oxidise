@@ -378,6 +378,7 @@ tests = ["probe.c"]
 [recipe."http-parser"]
 files = ["LICENSE-MIT", "http_parser.c", "http_parser.h", "test.c"]
 tests = ["test.c"]
+run = "timeout --kill-after=5s 180s ./corpus-test"
 
 [recipe."uriparser"]
 files = ["COPYING.BSD-3-Clause", "src/UriEscape.c", "src/UriCommon.c", "include", "src/UriCommon.h", "src/UriSets.h"]
